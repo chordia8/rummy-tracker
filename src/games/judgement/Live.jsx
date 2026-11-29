@@ -80,7 +80,8 @@ export function JudgementLive({ t, id }) {
       <Content>
         {!started && (
           <Group t={t} style={{ padding: "20px 18px" }}>
-            <div style={{ fontSize: 18, fontWeight: 650, color: t.ink }}>Scores appear here when the game starts</div>
+            <div style={{ fontSize: 18, fontWeight: 650, color: t.ink, marginBottom: 6 }}>Scores appear here when the game starts</div>
+            <div style={{ fontSize: 15, color: t.body, lineHeight: 1.5 }}>Keep this page open; it updates by itself.</div>
           </Group>
         )}
 
@@ -122,6 +123,9 @@ export function JudgementLive({ t, id }) {
           </>
         )}
 
+        {started && (
+          <p style={{ textAlign: "center", fontSize: 13, color: t.muted, margin: "20px 0 0" }}>Updates by itself. No need to refresh.</p>
+        )}
       </Content>
     </Screen>
   );

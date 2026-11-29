@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Screen, Content, Button, SectionTitle, ConfirmSheet, RulesPanel } from "../ui";
+import { RADIUS } from "../theme";
+import { Screen, Content, Button, SectionTitle, ConfirmSheet, RulesPanel, Icon } from "../ui";
 import { GameHeader, PlayerSetup, ScoreEntry, ScoreTable, Standings, WinnerLine } from "./shared";
 
 // ─── CABO DATA ────────────────────────────────────────────────────────────────
@@ -122,6 +123,12 @@ export function Cabo({ t, onBack }) {
                   onClick={() => setCaboCallerIdx(idx)}>{idx === null ? "Nobody" : players[idx]}</Button>
               ))}
             </div>
+            {caboCallerIdx !== null && (
+              <div style={{ display: "flex", gap: 10, marginTop: 12, padding: "10px 12px", background: t.card, border: `1px solid ${t.line}`, borderRadius: RADIUS.input, color: t.body, fontSize: 15, lineHeight: 1.45 }}>
+                <Icon name="tip" size={18} style={{ color: t.muted, marginTop: 1 }} />
+                <span>If {names[caboCallerIdx]} doesn't have the lowest score, 10 points are added automatically.</span>
+              </div>
+            )}
 
             <SectionTitle t={t} right="Card points in hand">Scores</SectionTitle>
             <ScoreEntry t={t} names={players} totals={totals} inputs={inputs} onInput={handleInputChange}

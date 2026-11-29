@@ -104,7 +104,23 @@ export function JudgementPositionChart({ t, names, scores, totalRounds }) {
   const lastX = xAt(played - 1);
 
   return (
-    <div style={{ background: t.card, border: `1px solid ${t.line}`, borderRadius: RADIUS.card, padding: "4px 10px 8px" }}>
+    <div style={{ background: t.card, border: `1px solid ${t.line}`, borderRadius: RADIUS.card, padding: "12px 10px 8px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", padding: "0 4px 6px", minHeight: "24px" }}>
+        <div style={{ fontSize: "13px", color: t.muted, textAlign: "left", minWidth: 0 }}>
+          {scrub === null && focus === null && "Tap a name to highlight it. Drag across to replay."}
+          {scrub !== null && `Round ${view + 1}`}
+          {scrub !== null && focus !== null && focus < n && ", "}
+          {focus !== null && focus < n && (
+            <span>
+              <span style={{ color: t.ink, fontWeight: 700 }}>{names[focus]}</span>
+              {` ${at.tied[focus] ? "T" : "#"}${at.rank[focus]}, ${fmt(at.totals[focus])}`}
+            </span>
+          )}
+        </div>
+        {scrub !== null && (
+          <button onClick={() => setScrub(null)} style={{ background: t.sunk, border: `1px solid ${t.line}`, borderRadius: "8px", color: t.ink, fontSize: "13px", fontWeight: 600, padding: "5px 10px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Back to now</button>
+        )}
+      </div>
       <div ref={boxRef} style={{ display: "flex", width: "100%" }}>
         {width > 0 && (
           <>
@@ -164,23 +180,6 @@ export function JudgementPositionChart({ t, names, scores, totalRounds }) {
           </>
         )}
       </div>
-      {(scrub !== null || (focus !== null && focus < n)) && (
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", padding: "6px 4px 2px", minHeight: "32px" }}>
-          <div style={{ fontSize: "13px", color: t.muted, textAlign: "left", minWidth: 0 }}>
-            {scrub !== null && `Round ${view + 1}`}
-            {scrub !== null && focus !== null && focus < n && ", "}
-            {focus !== null && focus < n && (
-              <span>
-                <span style={{ color: t.ink, fontWeight: 700 }}>{names[focus]}</span>
-                {` ${at.tied[focus] ? "T" : "#"}${at.rank[focus]}, ${fmt(at.totals[focus])}`}
-              </span>
-            )}
-          </div>
-          {scrub !== null && (
-            <button onClick={() => setScrub(null)} style={{ background: t.sunk, border: `1px solid ${t.line}`, borderRadius: "8px", color: t.ink, fontSize: "13px", fontWeight: 600, padding: "5px 10px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Back to now</button>
-          )}
-        </div>
-      )}
     </div>
   );
 }

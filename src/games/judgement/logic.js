@@ -219,3 +219,10 @@ export function replayCodesIn(text) {
 export function pastGameFromReplay(game) {
   return { ...game, id: game.id || `link-${game.t ?? ""}-${game.names.join("|")}` };
 }
+
+// True when running as a Home Screen web app rather than in a Safari tab.
+export function isHomeScreenApp() {
+  try {
+    return window.navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)").matches === true;
+  } catch { return false; }
+}
