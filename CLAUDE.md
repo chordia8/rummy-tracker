@@ -17,6 +17,7 @@ Personal React/Vite web app. Owner: Aadesh Chordia (OSU M3), GitHub `chordia8`.
 ## What's in it
 - Recipes (`RecipeView`): Crispy Gnocchi (`recipeData`), Tempeh Grain Bowl, Veggie Amul Cheese Panini, Bean & Cheese Enchiladas (`RECIPES` object). Features: overview dropdown, collapsible steps, gather checklist, ingredient scaling, multiple simultaneous timers (one shared interval in `RecipeView`), alarm via shared `AudioContext` unlocked on first tap (required for iOS Safari).
 - Games: Liverpool Rummy, Cabo, Judgement (2–15 players, hit/bust, trump cycle) score trackers; Canasta rules page.
+- Judgement live link: "📡 Live" makes a share link `/?live=<id>` (screen `live`, `JudgementLive`). The scorer's phone POSTs a snapshot to the public relay ntfy.sh on every change; viewers subscribe over SSE and keep the newest `ts`. No backend or account; ntfy caps messages at 4 KB and keeps them 12h. Viewer page is read-only; one scorekeeper per link.
 
 ## Design standard
 Liverpool Rummy is the reference for every score tracker: sticky header with subtitle + round counter → centered gold "Rules" and red "Restart" buttons (only during an active game) → inline rules dropdown under the header → confirm modal on restart → scoreboard sorted by score, highest first. New screens should match existing patterns without being told.
