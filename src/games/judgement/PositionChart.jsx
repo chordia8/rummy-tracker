@@ -1,10 +1,10 @@
 import { useState, useRef, useLayoutEffect } from "react";
-import { THEMES } from "../../theme";
+import { RADIUS } from "../../theme";
 
 // ─── JUDGEMENT POSITION CHART (viewer) ────────────────────────────────────────
 // Bump chart of every player's position after each round. Colors are the
-// data-viz reference palette, validated on this app's light (#fffbf5) and dark
-// (#1a1f2e) cards. Players 9–15 reuse the 8 hues with dashed lines. Color
+// data-viz reference palette, re-validated 2026-11-29 on the card surfaces
+// (light #FFFFFF, dark #161F1B; light warns on contrast, so names stay labelled). Players 9–15 reuse the 8 hues with dashed lines. Color
 // follows the player's seat, never their rank, so it never changes mid-game.
 
 const POSITION_COLORS = {
@@ -58,7 +58,7 @@ export function JudgementPositionChart({ t, names, scores, totalRounds }) {
   const [scrub, setScrub] = useState(null); // round index being replayed; null = latest
   const scrubBeforeDrag = useRef(null);
 
-  const palette = POSITION_COLORS[t === THEMES.dark ? "dark" : "light"];
+  const palette = POSITION_COLORS[t.mode === "dark" ? "dark" : "light"];
   const colorOf = p => palette[p % palette.length];
   const dashOf = p => (p >= palette.length ? "5 3" : undefined);
   const fmt = v => (v > 0 ? `+${v}` : `${v}`);
@@ -104,21 +104,21 @@ export function JudgementPositionChart({ t, names, scores, totalRounds }) {
   const lastX = xAt(played - 1);
 
   return (
-    <div style={{ background: t.rummyCard, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "14px", padding: "12px 10px 8px", marginBottom: "20px" }}>
+    <div style={{ background: t.card, border: `1px solid ${t.line}`, borderRadius: RADIUS.card, padding: "12px 10px 8px" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", padding: "0 4px 6px", minHeight: "24px" }}>
-        <div style={{ fontSize: "12px", color: t.rummyMuted, textAlign: "left", minWidth: 0 }}>
-          {scrub === null && focus === null && "Tap a name to highlight · drag across to replay"}
+        <div style={{ fontSize: "13px", color: t.muted, textAlign: "left", minWidth: 0 }}>
+          {scrub === null && focus === null && "Tap a name to highlight it. Drag across to replay."}
           {scrub !== null && `Round ${view + 1}`}
-          {scrub !== null && focus !== null && focus < n && " · "}
+          {scrub !== null && focus !== null && focus < n && ", "}
           {focus !== null && focus < n && (
             <span>
-              <span style={{ color: t.text, fontWeight: 700 }}>{names[focus]}</span>
-              {` ${at.tied[focus] ? "T" : "#"}${at.rank[focus]} · ${fmt(at.totals[focus])}`}
+              <span style={{ color: t.ink, fontWeight: 700 }}>{names[focus]}</span>
+              {` ${at.tied[focus] ? "T" : "#"}${at.rank[focus]}, ${fmt(at.totals[focus])}`}
             </span>
           )}
         </div>
         {scrub !== null && (
-          <button onClick={() => setScrub(null)} style={{ background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "14px", color: t.text, fontSize: "12px", fontWeight: 700, padding: "3px 10px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Back to now ✕</button>
+          <button onClick={() => setScrub(null)} style={{ background: t.sunk, border: `1px solid ${t.line}`, borderRadius: "8px", color: t.ink, fontSize: "13px", fontWeight: 600, padding: "5px 10px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Back to now</button>
         )}
       </div>
       <div ref={boxRef} style={{ display: "flex", width: "100%" }}>
@@ -130,14 +130,14 @@ export function JudgementPositionChart({ t, names, scores, totalRounds }) {
                 const focused = focus === p;
                 return (
                   <div key={p} onClick={() => setFocus(f => (f === p ? null : p))}
-                    style={{ position: "absolute", left: 0, right: 0, top: padT + at.slot[p] * rowH, height: rowH, display: "flex", alignItems: "center", gap: "6px", padding: "0 4px 0 0", borderRadius: "6px", cursor: "pointer", background: focused ? t.rummyBg : "transparent", opacity: focus !== null && !focused ? 0.4 : 1, transition: "top 240ms ease, opacity 150ms" }}>
-                    <span style={{ width: "20px", flexShrink: 0, textAlign: "right", fontSize: "11px", fontWeight: 700, color: t.rummyMuted, fontVariantNumeric: "tabular-nums" }}>{at.tied[p] ? `T${at.rank[p]}` : at.rank[p]}</span>
+                    style={{ position: "absolute", left: 0, right: 0, top: padT + at.slot[p] * rowH, height: rowH, display: "flex", alignItems: "center", gap: "6px", padding: "0 4px 0 0", borderRadius: "6px", cursor: "pointer", background: focused ? t.sunk : "transparent", opacity: focus !== null && !focused ? 0.4 : 1, transition: "top 240ms ease, opacity 150ms" }}>
+                    <span style={{ width: "20px", flexShrink: 0, textAlign: "right", fontSize: "12px", fontWeight: 650, color: t.muted, fontVariantNumeric: "tabular-nums" }}>{at.tied[p] ? `T${at.rank[p]}` : at.rank[p]}</span>
                     <svg width="16" height="8" aria-hidden="true" style={{ flexShrink: 0 }}>
                       <line x1="1.5" y1="4" x2="14.5" y2="4" stroke={colorOf(p)} strokeWidth="3" strokeLinecap="round" strokeDasharray={dashOf(p) ? "3 3" : undefined} />
                     </svg>
-                    <span style={{ flex: 1, minWidth: 0, textAlign: "left", fontSize: "13px", fontWeight: focused ? 800 : 600, color: t.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
+                    <span style={{ flex: 1, minWidth: 0, textAlign: "left", fontSize: "14px", fontWeight: focused ? 750 : 550, color: t.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
                     {scrub !== null && (
-                      <span style={{ flexShrink: 0, fontSize: "11px", color: t.rummyMuted, fontVariantNumeric: "tabular-nums" }}>{fmt(at.totals[p])}</span>
+                      <span style={{ flexShrink: 0, fontSize: "11px", color: t.muted, fontVariantNumeric: "tabular-nums" }}>{fmt(at.totals[p])}</span>
                     )}
                   </div>
                 );
@@ -156,25 +156,25 @@ export function JudgementPositionChart({ t, names, scores, totalRounds }) {
               onPointerCancel={() => setScrub(scrubBeforeDrag.current) /* page scrolled instead: undo */}
               onPointerLeave={e => { if (e.pointerType === "mouse") setScrub(null); }}>
               {names.map((_, k) => (
-                <line key={k} x1={x0} x2={x1} y1={yAt(k)} y2={yAt(k)} stroke={t.rummyTableBorder} strokeWidth="1" />
+                <line key={k} x1={x0} x2={x1} y1={yAt(k)} y2={yAt(k)} stroke={t.line} strokeWidth="1" />
               ))}
               {Array.from({ length: span + 1 }, (_, r) => r).filter(r => (r + 1) % tickEvery === 0 || (r === 0 && tickEvery >= 3)).map(r => (
-                <text key={r} x={xAt(r)} y={H - 6} textAnchor="middle" fontSize="10" fill={t.rummyMuted} opacity={r < played ? 1 : 0.45} style={{ fontVariantNumeric: "tabular-nums" }}>{r + 1}</text>
+                <text key={r} x={xAt(r)} y={H - 6} textAnchor="middle" fontSize="10" fill={t.muted} opacity={r < played ? 1 : 0.45} style={{ fontVariantNumeric: "tabular-nums" }}>{r + 1}</text>
               ))}
               {scrub !== null && (
                 <g>
-                  <line x1={xAt(view)} x2={xAt(view)} y1={padT - 4} y2={padT + n * rowH} stroke={t.rummyMuted} strokeWidth="1" />
-                  <text x={Math.min(Math.max(xAt(view), 12), plotW - 12)} y={11} textAnchor="middle" fontSize="10" fontWeight="700" fill={t.text}>R{view + 1}</text>
+                  <line x1={xAt(view)} x2={xAt(view)} y1={padT - 4} y2={padT + n * rowH} stroke={t.muted} strokeWidth="1" />
+                  <text x={Math.min(Math.max(xAt(view), 12), plotW - 12)} y={11} textAnchor="middle" fontSize="10" fontWeight="700" fill={t.ink}>R{view + 1}</text>
                 </g>
               )}
               {drawOrder.map(p => (
                 <path key={p} d={pathFor(p)} fill="none" stroke={colorOf(p)} strokeWidth={focus === p ? 3.5 : 2} strokeDasharray={dashOf(p)} strokeLinecap="round" strokeLinejoin="round" opacity={focus !== null && focus !== p ? 0.15 : 1} />
               ))}
               {drawOrder.map(p => (
-                <circle key={p} cx={lastX} cy={yAt(byRound[played - 1].slot[p])} r="4.5" fill={colorOf(p)} stroke={t.rummyCard} strokeWidth="2" opacity={focus !== null && focus !== p ? 0.15 : 1} />
+                <circle key={p} cx={lastX} cy={yAt(byRound[played - 1].slot[p])} r="4.5" fill={colorOf(p)} stroke={t.card} strokeWidth="2" opacity={focus !== null && focus !== p ? 0.15 : 1} />
               ))}
               {scrub !== null && view !== played - 1 && drawOrder.map(p => (
-                <circle key={`s${p}`} cx={xAt(view)} cy={yAt(at.slot[p])} r="3.5" fill={colorOf(p)} stroke={t.rummyCard} strokeWidth="1.5" opacity={focus !== null && focus !== p ? 0.15 : 1} />
+                <circle key={`s${p}`} cx={xAt(view)} cy={yAt(at.slot[p])} r="3.5" fill={colorOf(p)} stroke={t.card} strokeWidth="1.5" opacity={focus !== null && focus !== p ? 0.15 : 1} />
               ))}
             </svg>
           </>

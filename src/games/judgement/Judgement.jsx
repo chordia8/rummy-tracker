@@ -1,8 +1,19 @@
 import { useState, useEffect, useRef } from "react";
 import { loadJudgementState, loadJudgementRound, buildJudgementRounds, defaultJudgementState, JUDGEMENT_STORAGE_KEY, JUDGEMENT_ROUND_KEY, LIVE_RELAY, packLiveState, makeLiveId, makeGameId, savePastGame, deletePastGame, calcJudgementScore, withTiedRanks, JUDGEMENT_TRUMP_CYCLE } from "./logic";
-import { LiveShareModal, JudgementNamesModal, JudgementRankBadge, JudgementBidCount, JudgementScoreboard } from "./parts";
+import { LiveShareModal, JudgementNamesModal, JudgementBidCount, JudgementScoreboard, RoundStrip, TrumpBlock } from "./parts";
 import { JudgementPositionChart } from "./PositionChart";
 import { ReplayShareButton, JudgementReplay, JudgementPastGames } from "./Replay";
+import { display, num, signed, RADIUS, inputStyle, scoreInputStyle } from "../../theme";
+import { Screen, Content, TopBar, ActionRow, Button, Group, Row, SectionTitle, NumberPicker, Segmented, ConfirmSheet, RulesPanel, Dot, Pip } from "../../ui";
+import { Standings, WinnerLine } from "../shared";
+
+const JUDGEMENT_RULES = [
+  { title: "Objective", text: "Predict exactly how many tricks you'll win each round. Score points only if you hit your bid exactly." },
+  { title: "Round Structure", text: "The number of cards dealt per round is configured before the game starts. Each round, one player leads a trick; others must follow suit if able. Highest trump wins; if no trump played, highest card of the led suit wins." },
+  { title: "Bidding", text: "All players reveal their bid simultaneously (fist down, fingers up). There is no restriction on the total bids — they can equal the number of tricks available." },
+  { title: "Trump", text: "Trump rotates on a fixed 5-round cycle: ♠ Spades → ♥ Hearts → ♣ Clubs → ♦ Diamonds → ∅ No Trump, then repeats. So rounds 1, 6, 11... are Spades; rounds 5, 10, 15... are No Trump." },
+  { title: "Scoring", text: "Bid 0 and make 0 → +5. Bid 0 and miss → −5. Bid N (≥1) and hit exactly → +10×N. Bid N (≥1) and miss → −10×N. Only an exact hit scores — overbidding and underbidding both lose the same amount." },
+];
 
 // ─── JUDGEMENT COMPONENT ──────────────────────────────────────────────────────
 
@@ -142,30 +153,40 @@ export function Judgement({ t, onBack }) {
     setHitInputs(Array(state.playerCount).fill(null));
   };
 
+  const handleBackFromBids = () => {
+    if (state.currentRound === 0) {
+      setState(s => ({ ...s, phase: "setup", bids: [] }));
+    } else {
+      setState(s => ({ ...s, currentRound: s.currentRound - 1, bids: [], scores: s.scores.map(arr => arr.slice(0, s.currentRound - 1)) }));
+    }
+    setBidInputs(Array(state.playerCount).fill(""));
+    setSubPhase("bidding");
+  };
+
+  const handleBackFromResults = () => {
+    setHitInputs(Array(state.playerCount).fill(null));
+    setSubPhase("bidding");
+  };
+
+  const toggleHit = (i, value) => setHitInputs(prev => { const v = [...prev]; v[i] = prev[i] === value ? null : value; return v; });
+
+  const players = state.names.slice(0, state.playerCount);
   const totals = state.scores.map(arr => arr.reduce((a, b) => a + b, 0));
-  const ranked = withTiedRanks(state.names.slice(0, state.playerCount)
-    .map((name, i) => ({ name, i, total: totals[i] }))
+  const ranked = withTiedRanks(players
+    .map((name, i) => ({ name, i, key: i, total: totals[i] }))
     .sort((a, b) => b.total - a.total));
 
-  const inputStyle = {
-    width: "60px", padding: "8px 4px", textAlign: "center",
-    background: t.rummyInputBg, border: `1px solid ${t.rummyTableBorder}`,
-    borderRadius: "8px", color: t.text, fontSize: "16px", fontFamily: "inherit",
-  };
-
-  const headerStyle = {
-    background: t.rummyHeader, padding: "0 0 0 0",
-    position: "sticky", top: 0, zIndex: 30,
-  };
-
+  const liveOn = !!state.liveId;
   const liveButton = (
-    <button onClick={openShare} style={{ background: state.liveId ? (liveStatus === "error" ? t.rummyDanger : "#2e7d5b") : "rgba(255,255,255,0.15)", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>📡 Live</button>
+    <Button t={t} size="sm" icon={liveOn ? undefined : "live"} onClick={openShare} active={liveOn} style={{ flex: 1 }}>
+      {liveOn && <Dot color={liveStatus === "error" ? t.red : t.green} />}Live
+    </Button>
   );
   const shareModal = showShare && state.liveId && (
     <LiveShareModal t={t} id={state.liveId} status={liveStatus} onClose={() => setShowShare(false)} onStop={stopSharing} />
   );
   const namesModal = showNames && (
-    <JudgementNamesModal t={t} names={state.names.slice(0, state.playerCount)} onClose={() => setShowNames(false)}
+    <JudgementNamesModal t={t} names={players} onClose={() => setShowNames(false)}
       onSave={draft => {
         setState(s => {
           const names = [...s.names];
@@ -178,9 +199,13 @@ export function Judgement({ t, onBack }) {
   const playedRounds = state.scores[0]?.length || 0;
   const positionChart = state.phase !== "setup" && state.playerCount >= 2 && playedRounds >= 2 && (
     <>
-      <div style={{ fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", margin: "24px 0 10px" }}>Position over time</div>
-      <JudgementPositionChart t={t} names={state.names.slice(0, state.playerCount)} scores={state.scores.slice(0, state.playerCount)} totalRounds={state.phase === "finished" ? playedRounds : ROUNDS.length} />
+      <SectionTitle t={t}>Position over time</SectionTitle>
+      <JudgementPositionChart t={t} names={players} scores={state.scores.slice(0, state.playerCount)} totalRounds={state.phase === "finished" ? playedRounds : ROUNDS.length} />
     </>
+  );
+  const restartSheet = showRestart && (
+    <ConfirmSheet t={t} title={state.phase === "finished" ? "Start a new game?" : "Restart game?"} body="All scores will be cleared." confirmLabel="Restart"
+      onConfirm={handleRestart} onCancel={() => setShowRestart(false)} />
   );
 
   // End early: final scores = rounds scored so far; the unscored round in
@@ -189,25 +214,14 @@ export function Judgement({ t, onBack }) {
   const endEarly = () => {
     const gameId = state.gameId || makeGameId();
     const finishedAt = Date.now();
-    savePastGame({ id: gameId, t: finishedAt, cfg: roundConfig, names: state.names.slice(0, state.playerCount), scores: state.scores.slice(0, state.playerCount) });
+    savePastGame({ id: gameId, t: finishedAt, cfg: roundConfig, names: players, scores: state.scores.slice(0, state.playerCount) });
     setState(s => ({ ...s, phase: "finished", bids: [], gameId, finishedAt, endedEarly: true }));
     setShowEndEarly(false);
   };
   const resumeGame = () => setState(s => ({ ...s, phase: "playing", endedEarly: false, finishedAt: null }));
   const endModal = showEndEarly && (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
-      <div style={{ background: t.rummyCard, borderRadius: "20px", padding: "28px 24px", maxWidth: "360px", width: "100%", textAlign: "center", boxShadow: "0 8px 40px rgba(0,0,0,0.3)" }}>
-        <div style={{ fontSize: "32px", marginBottom: "12px" }}>🏁</div>
-        <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 700, color: t.text, marginBottom: "8px" }}>End game now?</div>
-        <div style={{ color: t.rummyMuted, fontSize: "14px", marginBottom: "24px", lineHeight: 1.45 }}>
-          Final scores use the {playedRounds} round{playedRounds !== 1 ? "s" : ""} played. Round {state.currentRound + 1} hasn't been scored, so it won't count. You can resume from the final screen.
-        </div>
-        <div style={{ display: "flex", gap: "12px" }}>
-          <button onClick={() => setShowEndEarly(false)} style={{ flex: 1, padding: "12px", background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "12px", color: t.text, fontSize: "15px", fontFamily: "inherit", cursor: "pointer" }}>Cancel</button>
-          <button onClick={endEarly} style={{ flex: 1, padding: "12px", background: t.rummyAccent, border: "none", borderRadius: "12px", color: "#fff", fontSize: "15px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>End game</button>
-        </div>
-      </div>
-    </div>
+    <ConfirmSheet t={t} tone="primary" title="End game now?" confirmLabel="End game" onConfirm={endEarly} onCancel={() => setShowEndEarly(false)}
+      body={`Final scores use the ${playedRounds} round${playedRounds !== 1 ? "s" : ""} played. Round ${state.currentRound + 1} hasn't been scored, so it won't count. You can resume from the final screen.`} />
   );
 
   // ── Past game replay ──
@@ -218,310 +232,194 @@ export function Judgement({ t, onBack }) {
 
   // ── Setup screen ──
   if (state.phase === "setup") {
+    const setConfig = patch => setState(s => ({ ...s, roundConfig: { ...roundConfig, ...patch } }));
+    const preview = buildJudgementRounds(roundConfig);
     return (
-      <div style={{ minHeight: "100vh", background: t.rummyBg, fontFamily: "'Lora', Georgia, serif" }}>
-        <div style={headerStyle}>
-          <div style={{ padding: "20px 24px 20px", textAlign: "center", position: "relative" }}>
-            <button onClick={onBack} style={{ position: "absolute", left: 16, top: 20, background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "8px", color: "#fff", fontSize: "20px", cursor: "pointer", padding: "6px 12px" }}>←</button>
-            <div style={{ fontSize: "36px", marginBottom: "4px" }}>🎴</div>
-            <h1 style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "24px", fontWeight: 900, color: t.rummyHeaderText, margin: "0 0 4px" }}>Judgement</h1>
-            <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "13px" }}>Trick-taking · Bid exactly right</div>
-          </div>
-        </div>
-        <div style={{ padding: "28px 20px", maxWidth: "480px", margin: "0 auto" }}>
+      <Screen t={t}>
+        <TopBar t={t} onBack={onBack} title="Judgement" subtitle="New game" />
+        <Content>
+          <SectionTitle t={t} style={{ marginTop: 8 }}>Players</SectionTitle>
+          <NumberPicker t={t} label="Number of players" values={[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]} value={state.playerCount}
+            onChange={n => setState(s => ({ ...s, playerCount: n }))} />
 
-          {/* Round structure config */}
-          <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "18px", fontWeight: 700, color: t.text, marginBottom: "12px" }}>Max Cards in Hand</div>
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "20px" }}>
-            {[1,2,3,4,5,6,7,8,9,10,11,12,13].map(n => (
-              <button key={n} onClick={() => setState(s => ({ ...s, roundConfig: { ...roundConfig, maxCards: n } }))}
-                style={{ width: "40px", height: "40px", borderRadius: "50%", border: `2px solid ${roundConfig.maxCards === n ? t.rummyAccent : t.inputBorder}`, background: roundConfig.maxCards === n ? t.rummyAccent : t.inputBg, color: roundConfig.maxCards === n ? "#fff" : t.text, fontSize: "14px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-                {n}
-              </button>
+          <SectionTitle t={t}>Names</SectionTitle>
+          <Group t={t}>
+            {Array.from({ length: state.playerCount }, (_, i) => (
+              <Row key={i} style={{ padding: "8px 12px 8px 16px" }}>
+                <span style={{ ...display(20, 750), color: t.muted, width: 20, textAlign: "right" }}>{i + 1}</span>
+                <input type="search" autoComplete="off" autoCorrect="off" spellCheck={false} aria-label={`Player ${i + 1} name`}
+                  value={state.names[i]}
+                  onChange={e => {
+                    const names = [...state.names];
+                    names[i] = e.target.value;
+                    setState(s => ({ ...s, names }));
+                  }}
+                  placeholder={`Player ${i + 1}`}
+                  style={{ ...inputStyle(t), background: "transparent", border: "1px solid transparent", padding: "0 4px" }} />
+              </Row>
             ))}
-          </div>
+          </Group>
 
-          <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "18px", fontWeight: 700, color: t.text, marginBottom: "12px" }}>Direction</div>
-          <div style={{ display: "flex", gap: "8px", marginBottom: "20px" }}>
-            {[{ val: "down", label: "↓ Down only" }, { val: "up", label: "↑ Up only" }, { val: "mountain", label: "↓↑ Down then up" }].map(({ val, label }) => (
-              <button key={val} onClick={() => setState(s => ({ ...s, roundConfig: { ...roundConfig, direction: val } }))}
-                style={{ flex: 1, padding: "10px 6px", borderRadius: "10px", border: `2px solid ${roundConfig.direction === val ? t.rummyAccent : t.inputBorder}`, background: roundConfig.direction === val ? t.rummyAccent : t.inputBg, color: roundConfig.direction === val ? "#fff" : t.text, fontSize: "12px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", lineHeight: 1.3 }}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <SectionTitle t={t}>Most cards in a hand</SectionTitle>
+          <NumberPicker t={t} label="Most cards in a hand" values={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]} value={roundConfig.maxCards} onChange={n => setConfig({ maxCards: n })} />
+
+          <SectionTitle t={t}>Order</SectionTitle>
+          <Segmented t={t} label="Order of rounds" value={roundConfig.direction} onChange={v => setConfig({ direction: v })}
+            options={[{ value: "down", label: "Down" }, { value: "up", label: "Up" }, { value: "mountain", label: "Down, then up" }]} />
 
           {roundConfig.maxCards > 1 && (
             <>
-              <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "18px", fontWeight: 700, color: t.text, marginBottom: "12px" }}>Rounds at 1 Card</div>
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "20px" }}>
-                {[1,2,3,4,5].map(n => (
-                  <button key={n} onClick={() => setState(s => ({ ...s, roundConfig: { ...roundConfig, roundsAtOne: n } }))}
-                    style={{ width: "40px", height: "40px", borderRadius: "50%", border: `2px solid ${roundConfig.roundsAtOne === n ? t.rummyAccent : t.inputBorder}`, background: roundConfig.roundsAtOne === n ? t.rummyAccent : t.inputBg, color: roundConfig.roundsAtOne === n ? "#fff" : t.text, fontSize: "14px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-                    {n}
-                  </button>
-                ))}
-              </div>
+              <SectionTitle t={t}>Rounds with 1 card</SectionTitle>
+              <NumberPicker t={t} label="Rounds with 1 card" values={[1, 2, 3, 4, 5]} value={roundConfig.roundsAtOne} onChange={n => setConfig({ roundsAtOne: n })} />
             </>
           )}
 
-          {/* Round preview */}
-          <div style={{ background: t.bgAlt, border: `1px solid ${t.inputBorder}`, borderRadius: "12px", padding: "12px 14px", marginBottom: "24px" }}>
-            <div style={{ fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "8px" }}>Round Preview — {buildJudgementRounds(roundConfig).length} rounds</div>
-            <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
-              {buildJudgementRounds(roundConfig).map((r, i) => (
-                <div key={i} style={{ width: "26px", height: "26px", borderRadius: "50%", background: t.rummyCard, border: `1px solid ${t.inputBorder}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "10px", fontWeight: 700, color: t.rummyMuted }}>{r.cards}</div>
-              ))}
-            </div>
-          </div>
+          <SectionTitle t={t} right={`${preview.length} rounds`}>Cards dealt each round</SectionTitle>
+          <RoundStrip t={t} rounds={preview} />
 
-          <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "18px", fontWeight: 700, color: t.text, marginBottom: "12px" }}>Number of Players</div>
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "24px" }}>
-            {[2,3,4,5,6,7,8,9,10,11,12,13,14,15].map(n => (
-              <button key={n} onClick={() => setState(s => ({ ...s, playerCount: n }))}
-                style={{ width: "40px", height: "40px", borderRadius: "50%", border: `2px solid ${state.playerCount === n ? t.rummyAccent : t.inputBorder}`, background: state.playerCount === n ? t.rummyAccent : t.inputBg, color: state.playerCount === n ? "#fff" : t.text, fontSize: "14px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-                {n}
-              </button>
-            ))}
-          </div>
-          <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "18px", fontWeight: 700, color: t.text, marginBottom: "16px" }}>Player Names</div>
-          {Array.from({ length: state.playerCount }, (_, i) => (
-            <div key={i} style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "10px" }}>
-              <div style={{ width: 28, height: 28, borderRadius: "50%", background: t.rummyAccent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "13px", fontWeight: 700, color: "#fff", flexShrink: 0 }}>{i + 1}</div>
-              <input
-                value={state.names[i]}
-                onChange={e => {
-                  const names = [...state.names];
-                  names[i] = e.target.value;
-                  setState(s => ({ ...s, names }));
-                }}
-                placeholder={`Player ${i + 1}`}
-                style={{ flex: 1, padding: "10px 14px", background: t.inputBg, border: `1px solid ${t.inputBorder}`, borderRadius: "10px", color: t.text, fontSize: "15px", fontFamily: "inherit" }}
-              />
-            </div>
-          ))}
-          <button onClick={handleStart} style={{ marginTop: "24px", width: "100%", padding: "14px", background: t.rummyAccent, border: "none", borderRadius: "12px", color: "#fff", fontSize: "16px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
-            Start Game →
-          </button>
+          <Button t={t} variant="primary" onClick={handleStart} style={{ width: "100%", marginTop: 24 }}>Start game</Button>
           <JudgementPastGames t={t} onOpen={setReplayGame} />
-        </div>
-      </div>
+        </Content>
+      </Screen>
     );
   }
 
   // ── Finished screen ──
   if (state.phase === "finished") {
+    const early = playedRounds < ROUNDS.length;
     return (
-      <div style={{ minHeight: "100vh", background: t.rummyBg, fontFamily: "'Lora', Georgia, serif" }}>
-        <div style={headerStyle}>
-          <div style={{ padding: "20px 24px 20px", textAlign: "center", position: "relative" }}>
-            <button onClick={onBack} style={{ position: "absolute", left: 16, top: 20, background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "8px", color: "#fff", fontSize: "20px", cursor: "pointer", padding: "6px 12px" }}>←</button>
-            <h1 style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "24px", fontWeight: 900, color: t.rummyHeaderText, margin: "0 0 4px" }}>Final Scores</h1>
-            <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "13px" }}>
-              {playedRounds < ROUNDS.length ? `Judgement · ended after ${playedRounds} of ${ROUNDS.length} rounds` : `Judgement · ${ROUNDS.length} rounds complete`}
+      <Screen t={t}>
+        <TopBar t={t} onBack={onBack} title="Final scores" sticky={false}
+          subtitle={early ? `Judgement, ended after ${playedRounds} of ${ROUNDS.length} rounds` : `Judgement, all ${ROUNDS.length} rounds`}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, flex: "1 1 100%" }}>
+              {liveButton}
+              <ReplayShareButton t={t} game={{ id: state.gameId ?? null, t: state.finishedAt ?? null, cfg: roundConfig, names: players, scores: state.scores.slice(0, state.playerCount) }} style={{ flex: 1.4 }} />
+            </div>
+            <div style={{ display: "flex", gap: 8, flex: "1 1 100%" }}>
+              {early && <Button t={t} size="sm" icon="resume" onClick={resumeGame} style={{ flex: 1 }}>Resume</Button>}
+              <Button t={t} size="sm" variant="danger" icon="restart" onClick={() => setShowRestart(true)} style={{ flex: 1 }}>New game</Button>
             </div>
           </div>
-          <div style={{ display: "flex", justifyContent: "center", paddingBottom: "16px", gap: "10px", flexWrap: "wrap", padding: "0 12px 16px" }}>
-            {liveButton}
-            <ReplayShareButton game={{ id: state.gameId ?? null, t: state.finishedAt ?? null, cfg: roundConfig, names: state.names.slice(0, state.playerCount), scores: state.scores.slice(0, state.playerCount) }} />
-            {playedRounds < ROUNDS.length && (
-              <button onClick={resumeGame} style={{ background: "rgba(255,255,255,0.15)", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>↩ Resume</button>
-            )}
-            <button onClick={() => setShowRestart(true)} style={{ background: "#c0392b", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>🔄 New Game</button>
-          </div>
-        </div>
-        <div style={{ padding: "24px 20px", maxWidth: "480px", margin: "0 auto" }}>
-          {ranked.map(p => (
-            <div key={p.i} style={{ display: "flex", alignItems: "center", gap: "14px", background: p.rank === 1 ? t.rummyCard : t.rummyBg, border: `2px solid ${p.rank === 1 ? t.rummyAccent : t.rummyCardBorder}`, borderRadius: "14px", padding: "16px 18px", marginBottom: "10px", boxShadow: p.rank === 1 ? t.cardShadow : "none" }}>
-              <div style={{ width: "36px", textAlign: "center", flexShrink: 0 }}><JudgementRankBadge rank={p.rank} tied={p.tied} t={t} /></div>
-              <div style={{ flex: 1, fontFamily: "'Playfair Display', Georgia, serif", fontSize: "17px", fontWeight: 700, color: t.text }}>{p.name}</div>
-              <div style={{ fontSize: "20px", fontWeight: 800, color: p.total >= 0 ? t.rummyAccent : t.rummyDanger }}>{p.total > 0 ? `+${p.total}` : p.total}</div>
-            </div>
-          ))}
-          <div style={{ textAlign: "center", fontSize: "12px", color: t.rummyMuted, margin: "4px 0 0" }}>Saved to Past Games on this phone · Share replay sends a link anyone can open</div>
+        </TopBar>
+        <Content>
+          <WinnerLine t={t} ranking={ranked} />
+          <Standings t={t} ranking={ranked} signedTotals />
+          <p style={{ fontSize: 14, color: t.muted, margin: "10px 2px 0", lineHeight: 1.45 }}>Saved to Past games on this phone. Share replay sends a link anyone can open.</p>
           {positionChart}
-        </div>
+        </Content>
         {shareModal}
-        {showRestart && (
-          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
-            <div style={{ background: t.rummyCard, borderRadius: "20px", padding: "28px 24px", maxWidth: "360px", width: "100%", textAlign: "center", boxShadow: "0 8px 40px rgba(0,0,0,0.3)" }}>
-              <div style={{ fontSize: "32px", marginBottom: "12px" }}>🔄</div>
-              <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 700, color: t.text, marginBottom: "8px" }}>Start New Game?</div>
-              <div style={{ color: t.rummyMuted, fontSize: "14px", marginBottom: "24px" }}>All scores will be cleared.</div>
-              <div style={{ display: "flex", gap: "12px" }}>
-                <button onClick={() => setShowRestart(false)} style={{ flex: 1, padding: "12px", background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "12px", color: t.text, fontSize: "15px", fontFamily: "inherit", cursor: "pointer" }}>Cancel</button>
-                <button onClick={handleRestart} style={{ flex: 1, padding: "12px", background: "#c0392b", border: "none", borderRadius: "12px", color: "#fff", fontSize: "15px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>Restart</button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+        {restartSheet}
+      </Screen>
     );
   }
 
   // ── Playing screen ──
-  const TRUMP_CYCLE = JUDGEMENT_TRUMP_CYCLE;
-  const getTrump = (roundIndex) => TRUMP_CYCLE[roundIndex % 5];
-  const currentTrump = getTrump(state.currentRound);
-
-  const totalRounds = ROUNDS.length;
-  const JUDGEMENT_RULES = [
-    { title: "Objective", text: "Predict exactly how many tricks you'll win each round. Score points only if you hit your bid exactly." },
-    { title: "Round Structure", text: `The number of cards dealt per round is configured before the game starts. Each round, one player leads a trick; others must follow suit if able. Highest trump wins; if no trump played, highest card of the led suit wins.` },
-    { title: "Bidding", text: "All players reveal their bid simultaneously (fist down, fingers up). There is no restriction on the total bids — they can equal the number of tricks available." },
-    { title: "Trump", text: "Trump rotates on a fixed 5-round cycle: ♠ Spades → ♥ Hearts → ♣ Clubs → ♦ Diamonds → ∅ No Trump, then repeats. So rounds 1, 6, 11... are Spades; rounds 5, 10, 15... are No Trump." },
-    { title: "Scoring", text: "Bid 0 and make 0 → +5. Bid 0 and miss → −5. Bid N (≥1) and hit exactly → +10×N. Bid N (≥1) and miss → −10×N. Only an exact hit scores — overbidding and underbidding both lose the same amount." },
-  ];
+  const currentTrump = JUDGEMENT_TRUMP_CYCLE[state.currentRound % 5];
+  const bidTotal = bidInputs.reduce((a, v) => { const n = parseInt(v); return a + (isNaN(n) ? 0 : n); }, 0);
+  const marked = hitInputs.filter(v => v !== null).length;
 
   return (
-    <div style={{ minHeight: "100vh", background: t.rummyBg, fontFamily: "'Lora', Georgia, serif", paddingBottom: "60px" }}>
-      {/* Sticky header */}
-      <div style={headerStyle}>
-        <div style={{ padding: "16px 24px 12px", textAlign: "center", position: "relative" }}>
-          <button onClick={onBack} style={{ position: "absolute", left: 16, top: 16, background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "8px", color: "#fff", fontSize: "20px", cursor: "pointer", padding: "6px 12px" }}>←</button>
-          <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 900, color: t.rummyHeaderText }}>Judgement</div>
-          <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "12px", marginTop: "2px", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", flexWrap: "wrap" }}>
-            <span>Round {state.currentRound + 1} of {ROUNDS.length} · {tricks} card{tricks !== 1 ? "s" : ""} dealt</span>
-            <span style={{ background: "rgba(255,255,255,0.15)", borderRadius: "20px", padding: "2px 10px", fontWeight: 700, fontSize: "13px", color: currentTrump.color, letterSpacing: "0.02em" }}>
-              {currentTrump.symbol} {currentTrump.suit}
-            </span>
-          </div>
-        </div>
-        <div style={{ display: "flex", justifyContent: "center", paddingBottom: "14px", gap: "10px" }}>
-          <button onClick={() => setShowRules(r => !r)} style={{ background: t.rummyAccent, border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>📖 Rules</button>
+    <Screen t={t}>
+      <TopBar t={t} onBack={onBack} title="Judgement"
+        subtitle={<>
+          <span style={num}>Round {state.currentRound + 1} of {ROUNDS.length}</span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: currentTrump.pip === "heart" || currentTrump.pip === "diamond" ? t.red : t.ink, fontWeight: 600 }}>
+            <Pip suit={currentTrump.pip} size={12} />{currentTrump.suit}
+          </span>
+        </>}>
+        <ActionRow>
+          <Button t={t} size="sm" icon="rules" active={showRules} onClick={() => setShowRules(r => !r)} aria-expanded={showRules} style={{ flex: 1 }}>Rules</Button>
           {liveButton}
-          <button onClick={() => setShowRestart(true)} style={{ background: "#c0392b", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>🔄 Restart</button>
-        </div>
-        {showRules && (
-          <div style={{ background: t.rummyCard, borderTop: `1px solid ${t.rummyTableBorder}`, padding: "16px 20px" }}>
-            {JUDGEMENT_RULES.map((rule, i) => (
-              <div key={i} style={{ marginBottom: "10px" }}>
-                <span style={{ fontWeight: 700, color: t.rummyAccent, fontSize: "13px" }}>{rule.title}: </span>
-                <span style={{ color: t.rummyMuted, fontSize: "13px" }}>{rule.text}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+          <Button t={t} size="sm" variant="danger" icon="restart" onClick={() => setShowRestart(true)} style={{ flex: 1 }}>Restart</Button>
+        </ActionRow>
+      </TopBar>
 
-      <div style={{ padding: "20px 16px", maxWidth: "540px", margin: "0 auto" }}>
+      <Content>
+        {showRules && <RulesPanel t={t} rules={JUDGEMENT_RULES} onClose={() => setShowRules(false)} />}
 
-        {/* Round progress pills */}
-        <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", marginBottom: "20px", justifyContent: "center" }}>
-          {ROUNDS.map((r, i) => {
-            const done = i < state.currentRound;
-            const active = i === state.currentRound;
-            return (
-              <div key={i} style={{
-                width: "28px", height: "28px", borderRadius: "50%",
-                background: done ? t.rummyAccent : active ? t.rummyAccentLight : t.rummyCard,
-                border: `2px solid ${active ? t.rummyAccent : done ? t.rummyAccent : t.rummyTableBorder}`,
-                display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: "10px", fontWeight: 700,
-                color: done || active ? (done ? "#fff" : t.accentDark) : t.rummyMuted,
-              }}>{r.cards}</div>
-            );
-          })}
-        </div>
+        <TrumpBlock t={t} trump={currentTrump} cards={tricks} round={state.currentRound + 1} total={ROUNDS.length}>
+          <RoundStrip t={t} rounds={ROUNDS} current={state.currentRound} playedCount={state.currentRound} />
+        </TrumpBlock>
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-          {playedRounds >= 1 ? (
-            <button onClick={() => setShowEndEarly(true)} style={{ background: "none", border: "none", color: t.rummyMuted, fontSize: "13px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", padding: "4px 2px" }}>🏁 End game early</button>
-          ) : <span />}
-          <button onClick={() => setShowNames(true)} style={{ background: "none", border: "none", color: t.rummyAccent, fontSize: "13px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", padding: "4px 2px" }}>✏️ Edit names</button>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "10px -6px 0" }}>
+          {playedRounds >= 1
+            ? <Button t={t} size="sm" variant="quiet" icon="flag" onClick={() => setShowEndEarly(true)} style={{ color: t.muted }}>End game early</Button>
+            : <span />}
+          <Button t={t} size="sm" variant="quiet" icon="pencil" onClick={() => setShowNames(true)} style={{ color: t.blue }}>Edit names</Button>
         </div>
 
         {/* Bidding phase */}
         {subPhase === "bidding" && (
-          <div style={{ background: t.rummyCard, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "14px", overflow: "hidden" }}>
-            <div style={{ padding: "14px 16px", borderBottom: `1px solid ${t.rummyTableBorder}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontWeight: 700, color: t.text, fontSize: "16px" }}>Enter Bids</div>
-              <div style={{ fontSize: "12px", color: t.rummyMuted, textAlign: "right" }}>
-                <JudgementBidCount total={bidInputs.reduce((a, v) => { const n = parseInt(v); return a + (isNaN(n) ? 0 : n); }, 0)} tricks={tricks} t={t} />
-              </div>
-            </div>
-            {state.names.slice(0, state.playerCount).map((name, i) => {
-              return (
-                <div key={i} style={{ padding: "12px 16px", borderTop: i === 0 ? "none" : `1px solid ${t.rummyTableBorder}`, display: "flex", alignItems: "center", gap: "12px" }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 600, color: t.text, fontSize: "14px" }}>{name}</div>
-                  </div>
+          <>
+            <SectionTitle t={t} style={{ marginTop: 12 }} right={<JudgementBidCount total={bidTotal} tricks={tricks} t={t} />}>Bids</SectionTitle>
+            <Group t={t}>
+              {players.map((name, i) => (
+                <Row key={i} style={{ padding: "8px 12px 8px 16px" }}>
+                  <div style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: 600, color: t.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</div>
                   <input
-                    type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off"
+                    type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" aria-label={`${name} bid`} placeholder="0"
                     value={bidInputs[i] ?? ""}
                     onChange={e => {
                       const vals = [...bidInputs];
                       vals[i] = e.target.value.replace(/\D/g, "");
                       setBidInputs(vals);
                     }}
-                    style={inputStyle}
+                    style={scoreInputStyle(t)}
                   />
-                </div>
-              );
-            })}
-            <div style={{ padding: "14px 16px", display: "flex", gap: "10px" }}>
-              <button onClick={() => {
-                if (state.currentRound === 0) {
-                  setState(s => ({ ...s, phase: "setup", bids: [] }));
-                } else {
-                  setState(s => ({ ...s, currentRound: s.currentRound - 1, bids: [], scores: s.scores.map(arr => arr.slice(0, s.currentRound - 1)) }));
-                }
-                setBidInputs(Array(state.playerCount).fill(""));
-                setSubPhase("bidding");
-              }} style={{ padding: "13px 16px", background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "10px", color: t.rummyMuted, fontSize: "15px", fontFamily: "inherit", cursor: "pointer" }}>
-                ← Back
-              </button>
-              <button onClick={handleSubmitBids} style={{ flex: 1, padding: "13px", background: t.rummyAccent, border: "none", borderRadius: "10px", color: "#fff", fontSize: "15px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
-                Lock Bids →
-              </button>
+                </Row>
+              ))}
+            </Group>
+            <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+              <Button t={t} icon="back" onClick={handleBackFromBids} style={{ flex: 1 }}>Back</Button>
+              <Button t={t} variant="primary" onClick={handleSubmitBids} style={{ flex: 2.4 }}>Lock bids</Button>
             </div>
-          </div>
+          </>
         )}
 
         {/* Results phase */}
         {subPhase === "results" && (
-          <div style={{ background: t.rummyCard, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "14px", overflow: "hidden" }}>
-            <div style={{ padding: "14px 16px", borderBottom: `1px solid ${t.rummyTableBorder}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontWeight: 700, color: t.text, fontSize: "16px" }}>Results</div>
-              <div style={{ fontSize: "12px", color: t.rummyMuted, textAlign: "right" }}>
-                <JudgementBidCount total={state.bids.reduce((a, b) => a + b, 0)} tricks={tricks} t={t} />
-                <span style={{ margin: "0 4px", color: t.rummyTableBorder }}>·</span>
-                <span>{hitInputs.filter(v => v !== null).length} / {state.playerCount} marked</span>
-              </div>
+          <>
+            <SectionTitle t={t} style={{ marginTop: 12 }} right={<>
+              <JudgementBidCount total={state.bids.reduce((a, b) => a + b, 0)} tricks={tricks} t={t} />
+              <div style={num}>{marked} of {state.playerCount} marked</div>
+            </>}>Results</SectionTitle>
+            <Group t={t}>
+              {players.map((name, i) => {
+                const bid = state.bids[i];
+                const hit = hitInputs[i];
+                const score = hit === null ? null : calcJudgementScore(bid, hit ? bid : (bid === 0 ? 1 : 0));
+                return (
+                  <Row key={i} style={{ padding: "8px 10px 8px 16px", gap: 10 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 16, fontWeight: 600, color: t.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</div>
+                      <div style={{ fontSize: 14, color: t.muted, ...num }}>
+                        Bid {bid}
+                        {score !== null && <span style={{ marginLeft: 8, fontWeight: 650, color: score >= 0 ? t.green : t.red }}>{signed(score)}</span>}
+                      </div>
+                    </div>
+                    <div role="radiogroup" aria-label={`${name} result`} style={{ display: "flex", background: t.sunk, border: `1px solid ${t.line}`, borderRadius: RADIUS.button, padding: 3, gap: 3, flexShrink: 0 }}>
+                      {[[true, "Hit", t.green, t.greenSoft], [false, "Bust", t.red, t.redSoft]].map(([value, label, fg, bg]) => {
+                        const on = hit === value;
+                        return (
+                          <button key={label} type="button" role="radio" aria-checked={on} className="press" onClick={() => toggleHit(i, value)} style={{
+                            width: 62, height: 38, borderRadius: 7, cursor: "pointer", fontSize: 15, fontWeight: 650,
+                            border: `1px solid ${on ? fg : "transparent"}`, background: on ? bg : "transparent", color: on ? fg : t.muted,
+                          }}>{label}</button>
+                        );
+                      })}
+                    </div>
+                  </Row>
+                );
+              })}
+            </Group>
+            <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+              <Button t={t} icon="back" onClick={handleBackFromResults} style={{ flex: 1 }}>Back</Button>
+              <Button t={t} variant="primary" onClick={handleSubmitResults} style={{ flex: 2.4 }}>
+                {state.currentRound === ROUNDS.length - 1 ? "Finish game" : "Next round"}
+              </Button>
             </div>
-            {state.names.slice(0, state.playerCount).map((name, i) => {
-              const bid = state.bids[i];
-              const hit = hitInputs[i];
-              const score = hit === null ? null : calcJudgementScore(bid, hit ? bid : (bid === 0 ? 1 : 0));
-              return (
-                <div key={i} style={{ padding: "12px 16px", borderTop: i === 0 ? "none" : `1px solid ${t.rummyTableBorder}`, display: "flex", alignItems: "center", gap: "10px" }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 600, color: t.text, fontSize: "14px" }}>{name}</div>
-                    <div style={{ fontSize: "12px", color: t.rummyMuted }}>Bid: {bid}{score !== null && <span style={{ marginLeft: 8, fontWeight: 700, color: score >= 0 ? t.rummyAccent : t.rummyDanger }}>{score > 0 ? `+${score}` : score}</span>}</div>
-                  </div>
-                  <button onClick={() => setHitInputs(prev => { const v = [...prev]; v[i] = prev[i] === true ? null : true; return v; })}
-                    style={{ padding: "8px 14px", borderRadius: "20px", border: `2px solid ${hit === true ? t.successBorder : t.rummyTableBorder}`, background: hit === true ? t.successBg : t.rummyBg, color: hit === true ? t.successText : t.rummyMuted, fontWeight: 700, fontSize: "13px", cursor: "pointer", fontFamily: "inherit" }}>
-                    ✓ Hit
-                  </button>
-                  <button onClick={() => setHitInputs(prev => { const v = [...prev]; v[i] = prev[i] === false ? null : false; return v; })}
-                    style={{ padding: "8px 14px", borderRadius: "20px", border: `2px solid ${hit === false ? t.rummyDanger : t.rummyTableBorder}`, background: hit === false ? "#fde8e8" : t.rummyBg, color: hit === false ? t.rummyDanger : t.rummyMuted, fontWeight: 700, fontSize: "13px", cursor: "pointer", fontFamily: "inherit" }}>
-                    ✗ Bust
-                  </button>
-                </div>
-              );
-            })}
-            <div style={{ padding: "14px 16px", display: "flex", gap: "10px" }}>
-              <button onClick={() => {
-                setHitInputs(Array(state.playerCount).fill(null));
-                setSubPhase("bidding");
-              }} style={{ padding: "13px 16px", background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "10px", color: t.rummyMuted, fontSize: "15px", fontFamily: "inherit", cursor: "pointer" }}>
-                ← Back
-              </button>
-              <button onClick={handleSubmitResults} style={{ flex: 1, padding: "13px", background: t.rummyAccent, border: "none", borderRadius: "10px", color: "#fff", fontSize: "15px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
-                {state.currentRound === ROUNDS.length - 1 ? "Finish Game" : "Next Round →"}
-              </button>
-            </div>
-          </div>
+          </>
         )}
 
         {positionChart}
@@ -529,30 +427,16 @@ export function Judgement({ t, onBack }) {
         {/* Scoreboard: round-by-round table, at the bottom so entry stays on top */}
         {state.scores[0]?.length > 0 && (
           <>
-            <div style={{ fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", margin: "24px 0 10px" }}>Round by round</div>
-            <JudgementScoreboard t={t} names={state.names.slice(0, state.playerCount)} scores={state.scores} />
+            <SectionTitle t={t}>Round by round</SectionTitle>
+            <JudgementScoreboard t={t} names={players} scores={state.scores} />
           </>
         )}
-      </div>
+      </Content>
 
       {shareModal}
       {namesModal}
       {endModal}
-
-      {/* Restart modal */}
-      {showRestart && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
-          <div style={{ background: t.rummyCard, borderRadius: "20px", padding: "28px 24px", maxWidth: "360px", width: "100%", textAlign: "center", boxShadow: "0 8px 40px rgba(0,0,0,0.3)" }}>
-            <div style={{ fontSize: "32px", marginBottom: "12px" }}>🔄</div>
-            <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 700, color: t.text, marginBottom: "8px" }}>Restart Game?</div>
-            <div style={{ color: t.rummyMuted, fontSize: "14px", marginBottom: "24px" }}>All scores will be cleared.</div>
-            <div style={{ display: "flex", gap: "12px" }}>
-              <button onClick={() => setShowRestart(false)} style={{ flex: 1, padding: "12px", background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "12px", color: t.text, fontSize: "15px", fontFamily: "inherit", cursor: "pointer" }}>Cancel</button>
-              <button onClick={handleRestart} style={{ flex: 1, padding: "12px", background: "#c0392b", border: "none", borderRadius: "12px", color: "#fff", fontSize: "15px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>Restart</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+      {restartSheet}
+    </Screen>
   );
 }

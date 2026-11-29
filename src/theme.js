@@ -70,3 +70,17 @@ export const RADIUS = { card: 14, button: 10, input: 8, chip: 6 };
 
 // Signed score with a true minus sign: +20, −10, 0
 export const signed = v => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
+
+// Suits printed in red ink.
+export const SUIT_RED = { heart: true, diamond: true };
+
+// Text and score inputs (16px so iOS doesn't zoom).
+
+export const inputStyle = t => ({
+  height: 44, padding: "0 12px", background: t.sunk, border: `1px solid ${t.lineStrong}`, borderRadius: RADIUS.input,
+  color: t.ink, fontSize: 16, fontFamily: FONT, outline: "none", minWidth: 0, width: "100%", boxSizing: "border-box",
+});
+
+export const scoreInputStyle = t => ({
+  ...inputStyle(t), width: 64, flex: "0 0 64px", padding: "0 4px", textAlign: "center", ...display(22, 750), height: 44,
+});

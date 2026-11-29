@@ -69,12 +69,13 @@ export function calcJudgementScore(bid, tricks) {
   return tricks === bid ? bid * 10 : -(bid * 10);
 }
 
+// `pip` names the SVG suit drawn by <Pip> / <MiniCard> in ui.jsx.
 export const JUDGEMENT_TRUMP_CYCLE = [
-  { suit: "Spades",   symbol: "♠", color: "#e8dfc8" },
-  { suit: "Hearts",   symbol: "♥", color: "#e87070" },
-  { suit: "Clubs",    symbol: "♣", color: "#e8dfc8" },
-  { suit: "Diamonds", symbol: "♦", color: "#e87070" },
-  { suit: "No Trump", symbol: "∅", color: "#6b7a99" },
+  { suit: "Spades",   symbol: "♠", pip: "spade" },
+  { suit: "Hearts",   symbol: "♥", pip: "heart" },
+  { suit: "Clubs",    symbol: "♣", pip: "club" },
+  { suit: "Diamonds", symbol: "♦", pip: "diamond" },
+  { suit: "No Trump", symbol: "∅", pip: "none" },
 ];
 
 // ─── JUDGEMENT LIVE SCORES ────────────────────────────────────────────────────

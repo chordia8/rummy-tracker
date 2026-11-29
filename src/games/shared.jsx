@@ -3,8 +3,8 @@
 // sticky header (back, title, round counter) → Rules / Restart row during a
 // game → inline rules → bottom-sheet confirm → scoreboard sorted best first.
 
-import { display, num, signed } from "../theme";
-import { TopBar, ActionRow, Button, Group, Row, SectionTitle, NumberPicker, inputStyle, scoreInputStyle } from "../ui";
+import { display, num, signed, inputStyle, scoreInputStyle } from "../theme";
+import { TopBar, ActionRow, Button, Group, Row, SectionTitle, NumberPicker } from "../ui";
 
 export function GameHeader({ t, onBack, title, subtitle, right, inGame, showRules, onRules, onRestart, restartLabel = "Restart", extra }) {
   return (
@@ -113,4 +113,12 @@ export function Standings({ t, ranking, signedTotals, detail }) {
       })}
     </Group>
   );
+}
+
+// "Aadesh wins" / "Aadesh and Rohan tie" above final standings.
+export function WinnerLine({ t, ranking }) {
+  const top = ranking.filter(p => (p.rank ?? 1) === 1 && p.total === ranking[0]?.total).map(p => p.name);
+  if (!top.length) return null;
+  const text = top.length === 1 ? `${top[0]} wins` : `${top.slice(0, -1).join(", ")} and ${top[top.length - 1]} tie`;
+  return <h2 style={{ ...display(40), color: t.ink, margin: "8px 2px 16px" }}>{text}</h2>;
 }

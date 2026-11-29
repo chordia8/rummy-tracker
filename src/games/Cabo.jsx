@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { RADIUS } from "../theme";
 import { Screen, Content, Button, SectionTitle, ConfirmSheet, RulesPanel, Icon } from "../ui";
-import { GameHeader, PlayerSetup, ScoreEntry, ScoreTable, Standings } from "./shared";
+import { GameHeader, PlayerSetup, ScoreEntry, ScoreTable, Standings, WinnerLine } from "./shared";
 
 // ─── CABO DATA ────────────────────────────────────────────────────────────────
 
@@ -150,7 +150,8 @@ export function Cabo({ t, onBack }) {
 
         {phase === "end" && (
           <>
-            <SectionTitle t={t} right="Lowest score wins" style={{ marginTop: 8 }}>Final results</SectionTitle>
+            <WinnerLine t={t} ranking={getRanking()} />
+            <SectionTitle t={t} right="Lowest score wins" style={{ marginTop: 0 }}>Final results</SectionTitle>
             <Standings t={t} ranking={getRanking()} />
             <SectionTitle t={t}>Every round</SectionTitle>
             <ScoreTable t={t} names={players} scores={scores} lowWins />

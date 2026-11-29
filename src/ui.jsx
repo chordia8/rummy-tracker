@@ -3,7 +3,7 @@
 // bottom sheets. Colors come from `t` (see theme.js); global CSS in index.css
 // reads the same tokens as CSS variables for dividers, focus and press states.
 
-import { FONT, RADIUS, display } from "./theme";
+import { FONT, RADIUS, display, SUIT_RED } from "./theme";
 import { useThemeToggle } from "./themeContext";
 
 // ── Icons: 24px grid, 1.8 stroke, currentColor ──
@@ -56,7 +56,6 @@ const PIPS = {
   diamond: <path d="M12 2l7.5 10L12 22 4.5 12z" />,
   club: <><circle cx="12" cy="7.2" r="4.2" /><circle cx="7" cy="13.6" r="4.2" /><circle cx="17" cy="13.6" r="4.2" /><path d="M10.9 13h2.2l1.4 8.5h-5z" /></>,
 };
-export const SUIT_RED = { heart: true, diamond: true };
 
 export function Pip({ suit, size = 14, color, style }) {
   if (suit === "none") {
@@ -91,7 +90,7 @@ export function MiniCard({ t, index, suit, sub, w = 34, state = "plain", style }
       color: inkColor, ...style,
     }}>
       {index !== undefined && <span style={{ ...display(Math.round(w * 0.5)), color: inkColor, lineHeight: 0.9 }}>{index}</span>}
-      {suit && <Pip suit={suit} size={Math.round(w * 0.36)} color={inkColor} />}
+      {suit && <Pip suit={suit} size={Math.round(w * (index === undefined && !sub ? 0.5 : 0.36))} color={inkColor} />}
       {sub && <span style={{ fontSize: Math.max(8, Math.round(w * 0.26)), fontWeight: 600, lineHeight: 1, color: done ? t.onInkFill : t.muted }}>{sub}</span>}
     </div>
   );
@@ -169,7 +168,7 @@ export function Button({ t, variant = "secondary", size = "md", icon, children, 
       ...v, ...s, borderRadius: RADIUS.button, fontFamily: FONT, fontWeight: 600,
       display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: props.disabled ? "default" : "pointer",
       opacity: props.disabled ? 0.55 : 1, whiteSpace: "nowrap", minWidth: 0,
-      ...(active ? { background: t.blueSoft, color: t.blue, borderColor: t.blue } : null),
+      ...(active ? { background: t.blueSoft, color: t.blue, border: `1px solid ${t.blue}` } : null),
       ...style,
     }}>
       {icon && <Icon name={icon} size={size === "sm" ? 18 : 20} />}
@@ -241,17 +240,6 @@ export function Segmented({ t, options, value, onChange, label, style }) {
     </div>
   );
 }
-
-// ── Inputs ──
-
-export const inputStyle = t => ({
-  height: 44, padding: "0 12px", background: t.sunk, border: `1px solid ${t.lineStrong}`, borderRadius: RADIUS.input,
-  color: t.ink, fontSize: 16, fontFamily: FONT, outline: "none", minWidth: 0, width: "100%", boxSizing: "border-box",
-});
-
-export const scoreInputStyle = t => ({
-  ...inputStyle(t), width: 64, flex: "0 0 64px", padding: "0 4px", textAlign: "center", ...display(22, 750), height: 44,
-});
 
 // ── Bottom sheet (confirms, share, edit names) ──
 

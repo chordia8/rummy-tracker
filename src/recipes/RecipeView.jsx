@@ -124,7 +124,7 @@ function StepCard({ step, index, expanded, onToggle, timerState, onTimerAction, 
   const bodyId = `step-${step.id}`;
 
   return (
-    <Group t={t} style={{ borderColor: timerRunning ? t.blue : t.line }}>
+    <Group t={t} style={{ border: `1px solid ${timerRunning ? t.blue : t.line}` }}>
       <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={bodyId} style={{
         display: "flex", alignItems: "center", gap: 14, width: "100%", textAlign: "left",
         padding: "14px 14px 14px 16px", minHeight: 60, background: "none", border: "none", cursor: "pointer", color: t.ink,
@@ -289,17 +289,15 @@ export function RecipeView({ t, onBack, recipe }) {
 
   const [toast, setToast] = useState(null); // { title, stepNum }
   const toastTimerRef = useRef(null);
-  const showToastRef = useRef(null);
-  showToastRef.current = (stepId) => {
-    const step = r.steps.find(s => s.id === stepId);
-    const stepNum = r.steps.indexOf(step);
-    setToast({ title: step.title, stepNum });
-    clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 5000);
-  };
-
   // Tick all running timers
   useEffect(() => {
+    const showToast = (stepId) => {
+      const step = r.steps.find(s => s.id === stepId);
+      const stepNum = r.steps.indexOf(step);
+      setToast({ title: step.title, stepNum });
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setToast(null), 5000);
+    };
     const tick = setInterval(() => {
       setTimerStates(prev => {
         const next = { ...prev };
@@ -313,14 +311,14 @@ export function RecipeView({ t, onBack, recipe }) {
             next[id] = { ...ts, running: false, done: true, timeLeft: 0 };
             changed = true;
             playAlarm();
-            setTimeout(() => showToastRef.current(parseInt(id)), 0);
+            setTimeout(() => showToast(parseInt(id)), 0);
           }
         });
         return changed ? next : prev;
       });
     }, 1000);
     return () => clearInterval(tick);
-  }, []);
+  }, [r.steps]);
 
   const handleTimerAction = (stepId) => {
     unlockAudio();

@@ -10,6 +10,14 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" />
     <title>Aadesh's App</title>
+    <script>
+      // Paint the right page color before React loads (no light flash in dark mode).
+      try {
+        var s = localStorage.getItem("app-theme");
+        var dark = s ? s === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        if (dark) document.documentElement.style.setProperty("--table", "#0D1411");
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
