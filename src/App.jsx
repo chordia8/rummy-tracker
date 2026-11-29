@@ -1566,6 +1566,34 @@ function LiveShareModal({ t, id, status, onClose, onStop }) {
   );
 }
 
+// Rename players mid-game. Only names change: scores, bids and the round in
+// progress are untouched. Tapping outside doesn't close it, so edits aren't lost.
+function JudgementNamesModal({ t, names, onSave, onClose }) {
+  const [draft, setDraft] = useState(names);
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
+      <div style={{ background: t.rummyCard, borderRadius: "20px", padding: "24px 20px 20px", maxWidth: "380px", width: "100%", maxHeight: "85vh", display: "flex", flexDirection: "column", boxShadow: "0 8px 40px rgba(0,0,0,0.3)" }}>
+        <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 700, color: t.text, marginBottom: "4px", textAlign: "center" }}>Edit Names</div>
+        <div style={{ color: t.rummyMuted, fontSize: "13px", marginBottom: "16px", textAlign: "center" }}>Scores and this round's bids stay as they are.</div>
+        <div style={{ overflowY: "auto", flex: 1, minHeight: 0, margin: "0 -4px", padding: "0 4px" }}>
+          {draft.map((name, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px" }}>
+              <div style={{ width: 26, height: 26, borderRadius: "50%", background: t.rummyAccent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "12px", fontWeight: 700, color: "#fff", flexShrink: 0 }}>{i + 1}</div>
+              <input type="search" value={name} placeholder={`Player ${i + 1}`} autoComplete="off" autoCorrect="off" spellCheck={false}
+                onChange={e => { const v = e.target.value; setDraft(d => d.map((x, j) => (j === i ? v : x))); }}
+                style={{ flex: 1, minWidth: 0, padding: "10px 12px", background: t.inputBg, border: `1px solid ${t.inputBorder}`, borderRadius: "10px", color: t.text, fontSize: "16px", fontFamily: "inherit" }} />
+            </div>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: "12px", marginTop: "8px" }}>
+          <button onClick={onClose} style={{ flex: 1, padding: "12px", background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "12px", color: t.text, fontSize: "15px", fontFamily: "inherit", cursor: "pointer" }}>Cancel</button>
+          <button onClick={() => onSave(draft)} style={{ flex: 1, padding: "12px", background: t.rummyAccent, border: "none", borderRadius: "12px", color: "#fff", fontSize: "15px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>Save</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── JUDGEMENT POSITION CHART (viewer) ────────────────────────────────────────
 // Bump chart of every player's position after each round. Colors are the
 // data-viz reference palette, validated on this app's light (#fffbf5) and dark
@@ -1972,6 +2000,7 @@ function Judgement({ t, onBack }) {
   const [hitInputs, setHitInputs] = useState(savedRound.hitInputs); // null | true | false per player
   const [subPhase, setSubPhase] = useState(savedRound.subPhase); // "bidding" | "results"
   const [showShare, setShowShare] = useState(false);
+  const [showNames, setShowNames] = useState(false);
   const [liveStatus, setLiveStatus] = useState("idle"); // idle | sending | ok | error
   const [liveRetry, setLiveRetry] = useState(0);
 
@@ -2109,6 +2138,23 @@ function Judgement({ t, onBack }) {
   const shareModal = showShare && state.liveId && (
     <LiveShareModal t={t} id={state.liveId} status={liveStatus} onClose={() => setShowShare(false)} onStop={stopSharing} />
   );
+  const namesModal = showNames && (
+    <JudgementNamesModal t={t} names={state.names.slice(0, state.playerCount)} onClose={() => setShowNames(false)}
+      onSave={draft => {
+        setState(s => {
+          const names = [...s.names];
+          draft.forEach((v, i) => { names[i] = v.trim() || `Player ${i + 1}`; });
+          return { ...s, names };
+        });
+        setShowNames(false);
+      }} />
+  );
+  const positionChart = state.phase !== "setup" && state.playerCount >= 2 && state.scores[0]?.length >= 2 && (
+    <>
+      <div style={{ fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", margin: "24px 0 10px" }}>Position over time</div>
+      <JudgementPositionChart t={t} names={state.names.slice(0, state.playerCount)} scores={state.scores.slice(0, state.playerCount)} totalRounds={ROUNDS.length} />
+    </>
+  );
 
   // ── Setup screen ──
   if (state.phase === "setup") {
@@ -2225,6 +2271,7 @@ function Judgement({ t, onBack }) {
               <div style={{ fontSize: "20px", fontWeight: 800, color: p.total >= 0 ? t.rummyAccent : t.rummyDanger }}>{p.total > 0 ? `+${p.total}` : p.total}</div>
             </div>
           ))}
+          {positionChart}
         </div>
         {shareModal}
         {showRestart && (
@@ -2313,6 +2360,10 @@ function Judgement({ t, onBack }) {
         {state.scores[0]?.length > 0 && (
           <JudgementScoreboard t={t} names={state.names.slice(0, state.playerCount)} scores={state.scores} />
         )}
+
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "6px" }}>
+          <button onClick={() => setShowNames(true)} style={{ background: "none", border: "none", color: t.rummyAccent, fontSize: "13px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", padding: "4px 2px" }}>✏️ Edit names</button>
+        </div>
 
         {/* Bidding phase */}
         {subPhase === "bidding" && (
@@ -2406,9 +2457,12 @@ function Judgement({ t, onBack }) {
             </div>
           </div>
         )}
+
+        {positionChart}
       </div>
 
       {shareModal}
+      {namesModal}
 
       {/* Restart modal */}
       {showRestart && (
