@@ -2089,7 +2089,8 @@ function JudgementLive({ t, id }) {
 
   let subtitle = "Waiting for the scorekeeper…";
   if (data?.phase === "setup") subtitle = "Setting up the next game…";
-  if (finished) subtitle = `Final scores · ${rounds.length} rounds`;
+  const playedCount = scores[0]?.length || 0;
+  if (finished) subtitle = playedCount < rounds.length ? `Final scores · ended after ${playedCount} of ${rounds.length} rounds` : `Final scores · ${rounds.length} rounds`;
   if (playing) subtitle = `Round ${data.round + 1} of ${rounds.length} · ${roundCards} card${roundCards !== 1 ? "s" : ""} dealt`;
   const status = playing ? (data.sub === "results" && bids.length ? "Bids are in · round in play" : "Bidding…") : null;
 
@@ -2124,7 +2125,7 @@ function JudgementLive({ t, id }) {
         {started && (
           <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", marginBottom: "16px", justifyContent: "center" }}>
             {rounds.map((r, i) => {
-              const done = finished || i < data.round;
+              const done = finished ? i < playedCount : i < data.round;
               const active = playing && i === data.round;
               return (
                 <div key={i} style={{
@@ -2166,7 +2167,7 @@ function JudgementLive({ t, id }) {
         {showChart && (
           <>
             <div style={{ fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", margin: "22px 0 10px" }}>Position over time</div>
-            <JudgementPositionChart t={t} names={names} scores={scores} totalRounds={rounds.length} />
+            <JudgementPositionChart t={t} names={names} scores={scores} totalRounds={finished ? playedCount : rounds.length} />
           </>
         )}
 
@@ -2257,6 +2258,7 @@ function Judgement({ t, onBack }) {
   const [showShare, setShowShare] = useState(false);
   const [showNames, setShowNames] = useState(false);
   const [replayGame, setReplayGame] = useState(null); // a Past game being viewed
+  const [showEndEarly, setShowEndEarly] = useState(false);
   const [liveStatus, setLiveStatus] = useState("idle"); // idle | sending | ok | error
   const [liveRetry, setLiveRetry] = useState(0);
 
@@ -2414,11 +2416,39 @@ function Judgement({ t, onBack }) {
         setShowNames(false);
       }} />
   );
-  const positionChart = state.phase !== "setup" && state.playerCount >= 2 && state.scores[0]?.length >= 2 && (
+  const playedRounds = state.scores[0]?.length || 0;
+  const positionChart = state.phase !== "setup" && state.playerCount >= 2 && playedRounds >= 2 && (
     <>
       <div style={{ fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", margin: "24px 0 10px" }}>Position over time</div>
-      <JudgementPositionChart t={t} names={state.names.slice(0, state.playerCount)} scores={state.scores.slice(0, state.playerCount)} totalRounds={ROUNDS.length} />
+      <JudgementPositionChart t={t} names={state.names.slice(0, state.playerCount)} scores={state.scores.slice(0, state.playerCount)} totalRounds={state.phase === "finished" ? playedRounds : ROUNDS.length} />
     </>
+  );
+
+  // End early: final scores = rounds scored so far; the unscored round in
+  // progress is dropped. Saved to Past Games like a normal finish. Resume puts
+  // the game back at that round (same game id, so Past Games gets replaced).
+  const endEarly = () => {
+    const gameId = state.gameId || makeGameId();
+    const finishedAt = Date.now();
+    savePastGame({ id: gameId, t: finishedAt, cfg: roundConfig, names: state.names.slice(0, state.playerCount), scores: state.scores.slice(0, state.playerCount) });
+    setState(s => ({ ...s, phase: "finished", bids: [], gameId, finishedAt, endedEarly: true }));
+    setShowEndEarly(false);
+  };
+  const resumeGame = () => setState(s => ({ ...s, phase: "playing", endedEarly: false, finishedAt: null }));
+  const endModal = showEndEarly && (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
+      <div style={{ background: t.rummyCard, borderRadius: "20px", padding: "28px 24px", maxWidth: "360px", width: "100%", textAlign: "center", boxShadow: "0 8px 40px rgba(0,0,0,0.3)" }}>
+        <div style={{ fontSize: "32px", marginBottom: "12px" }}>🏁</div>
+        <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 700, color: t.text, marginBottom: "8px" }}>End game now?</div>
+        <div style={{ color: t.rummyMuted, fontSize: "14px", marginBottom: "24px", lineHeight: 1.45 }}>
+          Final scores use the {playedRounds} round{playedRounds !== 1 ? "s" : ""} played. Round {state.currentRound + 1} hasn't been scored, so it won't count. You can resume from the final screen.
+        </div>
+        <div style={{ display: "flex", gap: "12px" }}>
+          <button onClick={() => setShowEndEarly(false)} style={{ flex: 1, padding: "12px", background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "12px", color: t.text, fontSize: "15px", fontFamily: "inherit", cursor: "pointer" }}>Cancel</button>
+          <button onClick={endEarly} style={{ flex: 1, padding: "12px", background: t.rummyAccent, border: "none", borderRadius: "12px", color: "#fff", fontSize: "15px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>End game</button>
+        </div>
+      </div>
+    </div>
   );
 
   // ── Past game replay ──
@@ -2528,11 +2558,16 @@ function Judgement({ t, onBack }) {
           <div style={{ padding: "20px 24px 20px", textAlign: "center", position: "relative" }}>
             <button onClick={onBack} style={{ position: "absolute", left: 16, top: 20, background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "8px", color: "#fff", fontSize: "20px", cursor: "pointer", padding: "6px 12px" }}>←</button>
             <h1 style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "24px", fontWeight: 900, color: t.rummyHeaderText, margin: "0 0 4px" }}>Final Scores</h1>
-            <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "13px" }}>Judgement · {ROUNDS.length} rounds complete</div>
+            <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "13px" }}>
+              {playedRounds < ROUNDS.length ? `Judgement · ended after ${playedRounds} of ${ROUNDS.length} rounds` : `Judgement · ${ROUNDS.length} rounds complete`}
+            </div>
           </div>
           <div style={{ display: "flex", justifyContent: "center", paddingBottom: "16px", gap: "10px", flexWrap: "wrap", padding: "0 12px 16px" }}>
             {liveButton}
             <ReplayShareButton game={{ id: state.gameId ?? null, t: state.finishedAt ?? null, cfg: roundConfig, names: state.names.slice(0, state.playerCount), scores: state.scores.slice(0, state.playerCount) }} />
+            {playedRounds < ROUNDS.length && (
+              <button onClick={resumeGame} style={{ background: "rgba(255,255,255,0.15)", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>↩ Resume</button>
+            )}
             <button onClick={() => setShowRestart(true)} style={{ background: "#c0392b", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>🔄 New Game</button>
           </div>
         </div>
@@ -2630,7 +2665,10 @@ function Judgement({ t, onBack }) {
           })}
         </div>
 
-        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "6px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+          {playedRounds >= 1 ? (
+            <button onClick={() => setShowEndEarly(true)} style={{ background: "none", border: "none", color: t.rummyMuted, fontSize: "13px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", padding: "4px 2px" }}>🏁 End game early</button>
+          ) : <span />}
           <button onClick={() => setShowNames(true)} style={{ background: "none", border: "none", color: t.rummyAccent, fontSize: "13px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", padding: "4px 2px" }}>✏️ Edit names</button>
         </div>
 
@@ -2740,6 +2778,7 @@ function Judgement({ t, onBack }) {
 
       {shareModal}
       {namesModal}
+      {endModal}
 
       {/* Restart modal */}
       {showRestart && (
