@@ -1424,6 +1424,300 @@ function calcJudgementScore(bid, tricks) {
   return tricks === bid ? bid * 10 : -(bid * 10);
 }
 
+const JUDGEMENT_TRUMP_CYCLE = [
+  { suit: "Spades",   symbol: "♠", color: "#e8dfc8" },
+  { suit: "Hearts",   symbol: "♥", color: "#e87070" },
+  { suit: "Clubs",    symbol: "♣", color: "#e8dfc8" },
+  { suit: "Diamonds", symbol: "♦", color: "#e87070" },
+  { suit: "No Trump", symbol: "∅", color: "#6b7a99" },
+];
+
+// ─── JUDGEMENT LIVE SCORES ────────────────────────────────────────────────────
+// The scorer's phone publishes a snapshot to a random ntfy.sh topic (free public
+// relay, no account). Viewers open /?live=<topic> and receive updates over SSE.
+// ntfy.sh keeps messages for 12h, caps each at 4,096 bytes, and may replay them
+// out of order, so every snapshot carries `ts` and viewers keep only the newest.
+
+const LIVE_RELAY = "https://ntfy.sh";
+const LIVE_ID_PATTERN = /^jdg[a-z0-9]{12,32}$/;
+
+function makeLiveId() {
+  const chars = "abcdefghijkmnpqrstuvwxyz23456789"; // 32 chars: no modulo bias
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return "jdg" + Array.from(bytes, b => chars[b % chars.length]).join("");
+}
+
+function liveLink(id) {
+  return `${window.location.origin}/?live=${id}`;
+}
+
+function packLiveState(state, subPhase) {
+  const n = state.playerCount;
+  const packed = {
+    v: 1,
+    phase: state.phase,
+    sub: subPhase,
+    round: state.currentRound,
+    cfg: state.roundConfig || { maxCards: 9, direction: "down", roundsAtOne: 2 },
+    names: state.names.slice(0, n),
+    scores: state.phase === "setup" ? [] : state.scores.slice(0, n),
+    bids: state.phase === "playing" && subPhase === "results" ? state.bids : [],
+  };
+  // Stay under ntfy's 4 KB message cap: very long games fall back to totals only.
+  if (new TextEncoder().encode(JSON.stringify(packed)).length > 3800) {
+    packed.scores = packed.scores.map(arr => [arr.reduce((a, b) => a + b, 0)]);
+    packed.totalsOnly = true;
+  }
+  return packed;
+}
+
+const LIVE_ID_FROM_URL = (() => {
+  try {
+    const id = new URLSearchParams(window.location.search).get("live");
+    return id && LIVE_ID_PATTERN.test(id) ? id : null;
+  } catch { return null; }
+})();
+
+function LiveShareModal({ t, id, status, onClose, onStop }) {
+  const [copied, setCopied] = useState(false);
+  const link = liveLink(id);
+  const canShare = typeof navigator.share === "function";
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt("Copy this link:", link);
+    }
+  };
+  const shareLink = async () => {
+    try { await navigator.share({ title: "Judgement live scores", url: link }); } catch { /* share sheet closed */ }
+  };
+  const statusLine = {
+    idle: { color: t.rummyMuted, text: "Connecting…" },
+    sending: { color: t.rummyMuted, text: "Sending latest scores…" },
+    ok: { color: t.successBorder, text: "● Live · viewers are up to date" },
+    error: { color: t.rummyDanger, text: "Can't reach the live server. Retrying…" },
+  }[status] || { color: t.rummyMuted, text: "" };
+  const btn = { flex: 1, padding: "12px", borderRadius: "12px", fontSize: "15px", fontFamily: "inherit", cursor: "pointer" };
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: t.rummyCard, borderRadius: "20px", padding: "28px 24px", maxWidth: "380px", width: "100%", textAlign: "center", boxShadow: "0 8px 40px rgba(0,0,0,0.3)" }}>
+        <div style={{ fontSize: "32px", marginBottom: "12px" }}>📡</div>
+        <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 700, color: t.text, marginBottom: "8px" }}>Live Scores</div>
+        <div style={{ color: t.rummyMuted, fontSize: "14px", marginBottom: "16px", lineHeight: 1.45 }}>Send this link to the table. Anyone who opens it sees the scoreboard update after every round.</div>
+        <div style={{ background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "10px", padding: "10px 12px", fontSize: "13px", color: t.text, wordBreak: "break-all", userSelect: "all", WebkitUserSelect: "all", marginBottom: "10px" }}>{link}</div>
+        <div style={{ fontSize: "12px", fontWeight: 700, color: statusLine.color, marginBottom: "18px" }}>{statusLine.text}</div>
+        <div style={{ display: "flex", gap: "10px", marginBottom: "12px" }}>
+          {canShare && <button onClick={shareLink} style={{ ...btn, background: t.rummyAccent, border: "none", color: "#fff", fontWeight: 700 }}>Share…</button>}
+          <button onClick={copyLink} style={{ ...btn, background: canShare ? t.rummyBg : t.rummyAccent, border: canShare ? `1px solid ${t.rummyTableBorder}` : "none", color: canShare ? t.text : "#fff", fontWeight: 700 }}>{copied ? "Copied ✓" : "Copy Link"}</button>
+        </div>
+        <div style={{ display: "flex", gap: "10px" }}>
+          <button onClick={onStop} style={{ ...btn, background: "none", border: "none", color: t.rummyDanger, fontSize: "13px" }}>Stop sharing</button>
+          <button onClick={onClose} style={{ ...btn, background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, color: t.text }}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── JUDGEMENT LIVE VIEWER ────────────────────────────────────────────────────
+
+function JudgementLive({ t, id }) {
+  const [data, setData] = useState(null);
+  const [conn, setConn] = useState("connecting"); // connecting | live | lost
+
+  useEffect(() => {
+    document.title = "Judgement · Live Scores";
+    let es = null;
+    let latestTs = 0;
+    const connect = () => {
+      if (es) es.close();
+      es = new EventSource(`${LIVE_RELAY}/${id}/sse?since=all`);
+      es.onopen = () => setConn("live");
+      es.onerror = () => setConn("lost");
+      es.onmessage = (e) => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.event !== "message") return;
+          const d = JSON.parse(msg.message);
+          if (d?.v !== 1 || !(d.ts > latestTs)) return;
+          latestTs = d.ts;
+          setData(d);
+        } catch { /* ignore anything that isn't a scoreboard snapshot */ }
+      };
+    };
+    connect();
+    // iOS Safari drops the connection while the phone sleeps; reopen it on return.
+    const onVisible = () => { if (document.visibilityState === "visible") connect(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { es?.close(); document.removeEventListener("visibilitychange", onVisible); };
+  }, [id]);
+
+  const rounds = data ? buildJudgementRounds(data.cfg || {}) : [];
+  const names = data?.names || [];
+  const scores = data?.scores || [];
+  const bids = data?.bids || [];
+  const playing = data?.phase === "playing";
+  const finished = data?.phase === "finished";
+  const started = playing || finished;
+  const roundCards = rounds[data?.round]?.cards ?? 0;
+  const trump = JUDGEMENT_TRUMP_CYCLE[(data?.round || 0) % 5];
+  const ranked = names
+    .map((name, i) => ({ name, i, total: (scores[i] || []).reduce((a, b) => a + b, 0), bid: bids[i] }))
+    .sort((a, b) => b.total - a.total);
+  const showTable = started && !data.totalsOnly && scores[0]?.length > 0;
+  const live = {
+    connecting: { dot: "rgba(255,255,255,0.5)", label: "CONNECTING…" },
+    live: { dot: "#4cd964", label: "LIVE" },
+    lost: { dot: "#f5a623", label: "RECONNECTING…" },
+  }[conn];
+
+  let subtitle = "Waiting for the scorekeeper…";
+  if (data?.phase === "setup") subtitle = "Setting up the next game…";
+  if (finished) subtitle = `Final scores · ${rounds.length} rounds`;
+  if (playing) subtitle = `Round ${data.round + 1} of ${rounds.length} · ${roundCards} card${roundCards !== 1 ? "s" : ""} dealt`;
+  const status = playing ? (data.sub === "results" && bids.length ? "Bids are in · round in play" : "Bidding…") : null;
+
+  return (
+    <div style={{ minHeight: "100vh", background: t.rummyBg, fontFamily: "'Lora', Georgia, serif", paddingBottom: "40px" }}>
+      <div style={{ background: t.rummyHeader, position: "sticky", top: 0, zIndex: 30 }}>
+        <div style={{ padding: "16px 24px 14px", textAlign: "center" }}>
+          <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 900, color: t.rummyHeaderText }}>🎴 Judgement</div>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", marginTop: "6px", background: "rgba(255,255,255,0.12)", borderRadius: "20px", padding: "3px 10px", fontSize: "11px", fontWeight: 700, color: "#fff", letterSpacing: "0.06em" }}>
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: live.dot }} />
+            {live.label}
+          </div>
+          <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "12px", marginTop: "8px", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", flexWrap: "wrap" }}>
+            <span>{subtitle}</span>
+            {playing && (
+              <span style={{ background: "rgba(255,255,255,0.15)", borderRadius: "20px", padding: "2px 10px", fontWeight: 700, fontSize: "13px", color: trump.color, letterSpacing: "0.02em" }}>
+                {trump.symbol} {trump.suit}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div style={{ padding: "20px 16px", maxWidth: "540px", margin: "0 auto" }}>
+        {!started && (
+          <div style={{ background: t.rummyCard, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "14px", padding: "28px 20px", textAlign: "center", color: t.rummyMuted, fontSize: "14px", lineHeight: 1.5 }}>
+            <div style={{ fontSize: "32px", marginBottom: "8px" }}>📡</div>
+            Scores will appear here as soon as the game starts.<br />Keep this page open; it updates by itself.
+          </div>
+        )}
+
+        {started && (
+          <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", marginBottom: "16px", justifyContent: "center" }}>
+            {rounds.map((r, i) => {
+              const done = finished || i < data.round;
+              const active = playing && i === data.round;
+              return (
+                <div key={i} style={{
+                  width: "28px", height: "28px", borderRadius: "50%",
+                  background: done ? t.rummyAccent : active ? t.rummyAccentLight : t.rummyCard,
+                  border: `2px solid ${active || done ? t.rummyAccent : t.rummyTableBorder}`,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: "10px", fontWeight: 700,
+                  color: done ? "#fff" : active ? t.accentDark : t.rummyMuted,
+                }}>{r.cards}</div>
+              );
+            })}
+          </div>
+        )}
+
+        {status && (
+          <div style={{ textAlign: "center", fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "12px" }}>{status}</div>
+        )}
+
+        {started && ranked.map((p, rank) => (
+          <div key={p.i} style={{ display: "flex", alignItems: "center", gap: "14px", background: rank === 0 ? t.rummyCard : t.rummyBg, border: `2px solid ${rank === 0 ? t.rummyAccent : t.rummyCardBorder}`, borderRadius: "14px", padding: "14px 16px", marginBottom: "10px", boxShadow: rank === 0 ? t.cardShadow : "none" }}>
+            <div style={{ fontSize: rank === 0 ? "26px" : "18px", width: "34px", textAlign: "center", color: t.rummyMuted, fontWeight: 700 }}>{["🥇", "🥈", "🥉"][rank] || `${rank + 1}.`}</div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "17px", fontWeight: 700, color: t.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
+              {playing && p.bid !== undefined && (
+                <div style={{ fontSize: "12px", color: t.rummyMuted, marginTop: "2px" }}>Bid {p.bid} this round</div>
+              )}
+            </div>
+            <div style={{ fontSize: "20px", fontWeight: 800, color: p.total >= 0 ? t.rummyAccent : t.rummyDanger }}>{p.total > 0 ? `+${p.total}` : p.total}</div>
+          </div>
+        ))}
+
+        {showTable && (
+          <>
+            <div style={{ fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", margin: "22px 0 10px" }}>Round by round</div>
+            <JudgementScoreboard t={t} names={names} scores={scores} />
+          </>
+        )}
+
+        {started && (
+          <div style={{ textAlign: "center", fontSize: "11px", color: t.rummyMuted, marginTop: "8px" }}>Updates automatically · no refresh needed</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Round-by-round table, sorted by total, with rank movement since last round.
+function JudgementScoreboard({ t, names, scores: allScores }) {
+  const totals = allScores.map(arr => arr.reduce((a, b) => a + b, 0));
+  const sorted = names
+    .map((name, pi) => ({ name, pi, total: totals[pi], scores: allScores[pi] || [] }))
+    .sort((a, b) => b.total - a.total);
+  // Compute rank movement: compare rank this round vs previous round
+  const prevTotals = sorted.map(({ scores }) => scores.slice(0, -1).reduce((a, b) => a + b, 0));
+  const prevRanked = [...sorted].sort((a, b) => {
+    const ai = sorted.indexOf(a), bi = sorted.indexOf(b);
+    return prevTotals[bi] - prevTotals[ai];
+  }).map(p => p.pi);
+  const currRanked = sorted.map(p => p.pi);
+  return (
+    <div style={{ background: t.rummyCard, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "14px", marginBottom: "20px", overflow: "hidden" }}>
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ borderCollapse: "collapse", fontSize: "13px", tableLayout: "auto" }}>
+          <thead>
+            <tr style={{ background: t.rummyBg }}>
+              <th style={{ padding: "10px 12px", textAlign: "left", color: t.rummyMuted, fontWeight: 600, whiteSpace: "nowrap", position: "sticky", left: 0, background: t.rummyBg, zIndex: 2, minWidth: "90px" }}>Player</th>
+              {allScores[0].map((_, ri) => (
+                <th key={ri} style={{ padding: "10px 8px", textAlign: "center", color: t.rummyMuted, fontWeight: 600, whiteSpace: "nowrap" }}>R{ri + 1}</th>
+              ))}
+              <th style={{ padding: "10px 8px", textAlign: "center", color: t.rummyAccent, fontWeight: 700, whiteSpace: "nowrap" }}>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map(({ name, pi, total, scores }, rank) => {
+              const prevRank = prevRanked.indexOf(pi);
+              const moved = scores.length > 1 ? prevRank - rank : null;
+              return (
+                <tr key={pi} style={{ borderTop: `1px solid ${t.rummyTableBorder}` }}>
+                  <td style={{ padding: "9px 12px", color: t.text, fontWeight: 600, whiteSpace: "nowrap", position: "sticky", left: 0, background: t.rummyCard, zIndex: 1 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <span>{name}</span>
+                      {moved !== null && moved !== 0 && (
+                        <span style={{ fontSize: "11px", fontWeight: 700, color: moved > 0 ? t.successBorder : t.rummyDanger }}>
+                          {moved > 0 ? `▲${moved}` : `▼${Math.abs(moved)}`}
+                        </span>
+                      )}
+                      {moved === 0 && scores.length > 1 && (
+                        <span style={{ fontSize: "11px", color: t.rummyMuted }}>–</span>
+                      )}
+                    </div>
+                  </td>
+                  {scores.map((sc, ri) => (
+                    <td key={ri} style={{ padding: "9px 8px", textAlign: "center", color: sc >= 0 ? t.rummyAccent : t.rummyDanger, fontWeight: 600 }}>{sc > 0 ? `+${sc}` : sc}</td>
+                  ))}
+                  <td style={{ padding: "9px 8px", textAlign: "center", fontWeight: 800, color: total >= 0 ? t.rummyAccent : t.rummyDanger, whiteSpace: "nowrap" }}>{total > 0 ? `+${total}` : total}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 // ─── JUDGEMENT COMPONENT ──────────────────────────────────────────────────────
 
 function Judgement({ t, onBack }) {
@@ -1433,6 +1727,9 @@ function Judgement({ t, onBack }) {
   const [bidInputs, setBidInputs] = useState([]);
   const [hitInputs, setHitInputs] = useState([]); // null | true | false per player
   const [subPhase, setSubPhase] = useState("bidding"); // "bidding" | "results"
+  const [showShare, setShowShare] = useState(false);
+  const [liveStatus, setLiveStatus] = useState("idle"); // idle | sending | ok | error
+  const [liveRetry, setLiveRetry] = useState(0);
 
   const roundConfig = state.roundConfig || { maxCards: 9, direction: "down", roundsAtOne: 2 };
   const ROUNDS = buildJudgementRounds(roundConfig);
@@ -1440,6 +1737,40 @@ function Judgement({ t, onBack }) {
   useEffect(() => {
     localStorage.setItem(JUDGEMENT_STORAGE_KEY, JSON.stringify(state));
   }, [state]);
+
+  // Publish a snapshot to live viewers whenever the scoreboard changes (debounced).
+  const liveId = state.liveId;
+  const livePayload = liveId ? JSON.stringify(packLiveState(state, subPhase)) : null;
+  useEffect(() => {
+    if (!liveId) return;
+    let cancelled = false;
+    let retryTimer;
+    const sendTimer = setTimeout(async () => {
+      setLiveStatus("sending");
+      try {
+        const body = JSON.stringify({ ...JSON.parse(livePayload), ts: Date.now() });
+        const res = await fetch(`${LIVE_RELAY}/${liveId}`, { method: "POST", body });
+        if (!res.ok) throw new Error(`relay ${res.status}`);
+        if (!cancelled) setLiveStatus("ok");
+      } catch {
+        if (!cancelled) {
+          setLiveStatus("error");
+          retryTimer = setTimeout(() => setLiveRetry(r => r + 1), 5000);
+        }
+      }
+    }, 600);
+    return () => { cancelled = true; clearTimeout(sendTimer); clearTimeout(retryTimer); };
+  }, [liveId, livePayload, liveRetry]);
+
+  const openShare = () => {
+    if (!state.liveId) setState(s => ({ ...s, liveId: makeLiveId() }));
+    setShowShare(true);
+  };
+  const stopSharing = () => {
+    setState(s => ({ ...s, liveId: null }));
+    setLiveStatus("idle");
+    setShowShare(false);
+  };
 
   // Reset bid/trick inputs when round changes
   useEffect(() => {
@@ -1466,6 +1797,7 @@ function Judgement({ t, onBack }) {
     fresh.playerCount = state.playerCount;
     fresh.names = state.names.slice(0, state.playerCount);
     fresh.roundConfig = state.roundConfig;
+    fresh.liveId = state.liveId; // viewers keep the same link across games
     setState(fresh);
     setShowRestart(false);
   };
@@ -1478,7 +1810,6 @@ function Judgement({ t, onBack }) {
     if (parsed.some(b => b < 0)) { alert("Bids cannot be negative."); return; }
     setState(s => ({ ...s, bids: parsed }));
     setSubPhase("results");
-    setTrickInputs(Array(state.playerCount).fill(""));
   };
 
   const handleSubmitResults = () => {
@@ -1514,6 +1845,13 @@ function Judgement({ t, onBack }) {
     background: t.rummyHeader, padding: "0 0 0 0",
     position: "sticky", top: 0, zIndex: 30,
   };
+
+  const liveButton = (
+    <button onClick={openShare} style={{ background: state.liveId ? (liveStatus === "error" ? t.rummyDanger : "#2e7d5b") : "rgba(255,255,255,0.15)", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>📡 Live</button>
+  );
+  const shareModal = showShare && state.liveId && (
+    <LiveShareModal t={t} id={state.liveId} status={liveStatus} onClose={() => setShowShare(false)} onStop={stopSharing} />
+  );
 
   // ── Setup screen ──
   if (state.phase === "setup") {
@@ -1615,9 +1953,10 @@ function Judgement({ t, onBack }) {
           <div style={{ padding: "20px 24px 20px", textAlign: "center", position: "relative" }}>
             <button onClick={onBack} style={{ position: "absolute", left: 16, top: 20, background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "8px", color: "#fff", fontSize: "20px", cursor: "pointer", padding: "6px 12px" }}>←</button>
             <h1 style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "24px", fontWeight: 900, color: t.rummyHeaderText, margin: "0 0 4px" }}>Final Scores</h1>
-            <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "13px" }}>Judgement · 10 rounds complete</div>
+            <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "13px" }}>Judgement · {ROUNDS.length} rounds complete</div>
           </div>
           <div style={{ display: "flex", justifyContent: "center", paddingBottom: "16px", gap: "10px" }}>
+            {liveButton}
             <button onClick={() => setShowRestart(true)} style={{ background: "#c0392b", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>🔄 New Game</button>
           </div>
         </div>
@@ -1630,6 +1969,7 @@ function Judgement({ t, onBack }) {
             </div>
           ))}
         </div>
+        {shareModal}
         {showRestart && (
           <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
             <div style={{ background: t.rummyCard, borderRadius: "20px", padding: "28px 24px", maxWidth: "360px", width: "100%", textAlign: "center", boxShadow: "0 8px 40px rgba(0,0,0,0.3)" }}>
@@ -1648,13 +1988,7 @@ function Judgement({ t, onBack }) {
   }
 
   // ── Playing screen ──
-  const TRUMP_CYCLE = [
-    { suit: "Spades",   symbol: "♠", color: "#e8dfc8" },
-    { suit: "Hearts",   symbol: "♥", color: "#e87070" },
-    { suit: "Clubs",    symbol: "♣", color: "#e8dfc8" },
-    { suit: "Diamonds", symbol: "♦", color: "#e87070" },
-    { suit: "No Trump", symbol: "∅", color: "#6b7a99" },
-  ];
+  const TRUMP_CYCLE = JUDGEMENT_TRUMP_CYCLE;
   const getTrump = (roundIndex) => TRUMP_CYCLE[roundIndex % 5];
   const currentTrump = getTrump(state.currentRound);
 
@@ -1683,6 +2017,7 @@ function Judgement({ t, onBack }) {
         </div>
         <div style={{ display: "flex", justifyContent: "center", paddingBottom: "14px", gap: "10px" }}>
           <button onClick={() => setShowRules(r => !r)} style={{ background: t.rummyAccent, border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>📖 Rules</button>
+          {liveButton}
           <button onClick={() => setShowRestart(true)} style={{ background: "#c0392b", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>🔄 Restart</button>
         </div>
         {showRules && (
@@ -1718,62 +2053,9 @@ function Judgement({ t, onBack }) {
         </div>
 
         {/* Scoreboard */}
-        {state.scores[0]?.length > 0 && (() => {
-          const sorted = state.names.slice(0, state.playerCount)
-            .map((name, pi) => ({ name, pi, total: totals[pi], scores: state.scores[pi] }))
-            .sort((a, b) => b.total - a.total);
-          // Compute rank movement: compare rank this round vs previous round
-          const prevTotals = sorted.map(({ scores }) => scores.slice(0, -1).reduce((a, b) => a + b, 0));
-          const prevRanked = [...sorted].sort((a, b) => {
-            const ai = sorted.indexOf(a), bi = sorted.indexOf(b);
-            return prevTotals[bi] - prevTotals[ai];
-          }).map(p => p.pi);
-          const currRanked = sorted.map(p => p.pi);
-          return (
-            <div style={{ background: t.rummyCard, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "14px", marginBottom: "20px", overflow: "hidden" }}>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ borderCollapse: "collapse", fontSize: "13px", tableLayout: "auto" }}>
-                  <thead>
-                    <tr style={{ background: t.rummyBg }}>
-                      <th style={{ padding: "10px 12px", textAlign: "left", color: t.rummyMuted, fontWeight: 600, whiteSpace: "nowrap", position: "sticky", left: 0, background: t.rummyBg, zIndex: 2, minWidth: "90px" }}>Player</th>
-                      {state.scores[0].map((_, ri) => (
-                        <th key={ri} style={{ padding: "10px 8px", textAlign: "center", color: t.rummyMuted, fontWeight: 600, whiteSpace: "nowrap" }}>R{ri + 1}</th>
-                      ))}
-                      <th style={{ padding: "10px 8px", textAlign: "center", color: t.rummyAccent, fontWeight: 700, whiteSpace: "nowrap" }}>Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sorted.map(({ name, pi, total, scores }, rank) => {
-                      const prevRank = prevRanked.indexOf(pi);
-                      const moved = scores.length > 1 ? prevRank - rank : null;
-                      return (
-                        <tr key={pi} style={{ borderTop: `1px solid ${t.rummyTableBorder}` }}>
-                          <td style={{ padding: "9px 12px", color: t.text, fontWeight: 600, whiteSpace: "nowrap", position: "sticky", left: 0, background: t.rummyCard, zIndex: 1 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                              <span>{name}</span>
-                              {moved !== null && moved !== 0 && (
-                                <span style={{ fontSize: "11px", fontWeight: 700, color: moved > 0 ? t.successBorder : t.rummyDanger }}>
-                                  {moved > 0 ? `▲${moved}` : `▼${Math.abs(moved)}`}
-                                </span>
-                              )}
-                              {moved === 0 && scores.length > 1 && (
-                                <span style={{ fontSize: "11px", color: t.rummyMuted }}>–</span>
-                              )}
-                            </div>
-                          </td>
-                          {scores.map((sc, ri) => (
-                            <td key={ri} style={{ padding: "9px 8px", textAlign: "center", color: sc >= 0 ? t.rummyAccent : t.rummyDanger, fontWeight: 600 }}>{sc > 0 ? `+${sc}` : sc}</td>
-                          ))}
-                          <td style={{ padding: "9px 8px", textAlign: "center", fontWeight: 800, color: total >= 0 ? t.rummyAccent : t.rummyDanger, whiteSpace: "nowrap" }}>{total > 0 ? `+${total}` : total}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          );
-        })()}
+        {state.scores[0]?.length > 0 && (
+          <JudgementScoreboard t={t} names={state.names.slice(0, state.playerCount)} scores={state.scores} />
+        )}
 
         {/* Bidding phase */}
         {subPhase === "bidding" && (
@@ -1868,6 +2150,8 @@ function Judgement({ t, onBack }) {
           </div>
         )}
       </div>
+
+      {shareModal}
 
       {/* Restart modal */}
       {showRestart && (
@@ -1991,7 +2275,7 @@ function RecipesHub({ t, onBack, onSelectRecipe }) {
 
 export default function App() {
   const [darkMode, setDarkMode] = useState(false);
-  const [screen, setScreen] = useState("home");
+  const [screen, setScreen] = useState(LIVE_ID_FROM_URL ? "live" : "home");
   const t = THEMES[darkMode ? "dark" : "light"];
 
   return (
@@ -2023,6 +2307,7 @@ export default function App() {
       {screen === "game-cabo" && <Cabo t={t} onBack={() => setScreen("games")} />}
       {screen === "game-canasta" && <CanastaRules t={t} onBack={() => setScreen("games")} />}
       {screen === "game-judgement" && <Judgement t={t} onBack={() => setScreen("games")} />}
+      {screen === "live" && <JudgementLive t={t} id={LIVE_ID_FROM_URL} />}
     </div>
   );
 }
