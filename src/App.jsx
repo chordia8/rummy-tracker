@@ -957,7 +957,7 @@ function LiverpoolRummy({ t, onBack }) {
                   <div style={{ fontSize: 15, color: t.text }}>{name}</div>
                   <div style={{ fontSize: 12, color: t.rummyMuted }}>Total: {totalScore(i)}</div>
                 </div>
-                <input type="number" value={inputs[i]} onChange={e => handleInputChange(i, e.target.value)} placeholder="pts" style={{ width: 72, background: t.rummyInputBg, border: `1px solid ${t.border}`, borderRadius: 6, color: t.text, fontSize: 16, padding: "8px 10px", outline: "none", textAlign: "center", fontFamily: "Georgia, serif" }} />
+                <input type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" value={inputs[i]} onChange={e => handleInputChange(i, e.target.value.replace(/\D/g, ""))} placeholder="pts" style={{ width: 72, background: t.rummyInputBg, border: `1px solid ${t.border}`, borderRadius: 6, color: t.text, fontSize: 16, padding: "8px 10px", outline: "none", textAlign: "center", fontFamily: "Georgia, serif" }} />
               </div>
             ))}
             <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
@@ -1203,7 +1203,7 @@ function Cabo({ t, onBack }) {
                   <div style={{ fontSize: 15, color: t.text }}>{name}{caboCallerIdx === i ? " 📣" : ""}</div>
                   <div style={{ fontSize: 12, color: t.rummyMuted }}>Total: {totalScore(i)}</div>
                 </div>
-                <input type="number" value={inputs[i]} onChange={e => handleInputChange(i, e.target.value)} placeholder="pts" style={{ width: 72, background: t.rummyInputBg, border: `1px solid ${t.border}`, borderRadius: 6, color: t.text, fontSize: 16, padding: "8px 10px", outline: "none", textAlign: "center", fontFamily: "Georgia, serif" }} />
+                <input type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" value={inputs[i]} onChange={e => handleInputChange(i, e.target.value.replace(/\D/g, ""))} placeholder="pts" style={{ width: 72, background: t.rummyInputBg, border: `1px solid ${t.border}`, borderRadius: 6, color: t.text, fontSize: 16, padding: "8px 10px", outline: "none", textAlign: "center", fontFamily: "Georgia, serif" }} />
               </div>
             ))}
             <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
@@ -2139,11 +2139,11 @@ function Judgement({ t, onBack }) {
                     <div style={{ fontWeight: 600, color: t.text, fontSize: "14px" }}>{name}</div>
                   </div>
                   <input
-                    type="number" min="0" max={tricks}
+                    type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off"
                     value={bidInputs[i] ?? ""}
                     onChange={e => {
                       const vals = [...bidInputs];
-                      vals[i] = e.target.value;
+                      vals[i] = e.target.value.replace(/\D/g, "");
                       setBidInputs(vals);
                     }}
                     style={inputStyle}
