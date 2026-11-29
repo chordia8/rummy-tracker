@@ -1419,6 +1419,22 @@ function loadJudgementState() {
   } catch { return defaultJudgementState(); }
 }
 
+// The round in progress (typed bids, locked/unlocked, hit/bust taps) is saved
+// separately so closing the app mid-round doesn't lose it.
+const JUDGEMENT_ROUND_KEY = "judgement-round";
+function loadJudgementRound(state) {
+  const n = state.playerCount;
+  const fresh = { bidInputs: Array(n).fill(""), hitInputs: Array(n).fill(null), subPhase: "bidding" };
+  try {
+    const r = JSON.parse(localStorage.getItem(JUDGEMENT_ROUND_KEY));
+    if (!r || state.phase !== "playing" || r.round !== state.currentRound) return fresh;
+    if (r.bidInputs?.length !== n || r.hitInputs?.length !== n) return fresh;
+    // "results" is only valid if the locked bids were saved with the game
+    const subPhase = r.subPhase === "results" && state.bids?.length === n ? "results" : "bidding";
+    return { bidInputs: r.bidInputs, hitInputs: subPhase === "results" ? r.hitInputs : fresh.hitInputs, subPhase };
+  } catch { return fresh; }
+}
+
 function calcJudgementScore(bid, tricks) {
   if (bid === 0) return tricks === 0 ? 5 : -5;
   return tricks === bid ? bid * 10 : -(bid * 10);
@@ -1724,9 +1740,10 @@ function Judgement({ t, onBack }) {
   const [state, setState] = useState(loadJudgementState);
   const [showRules, setShowRules] = useState(false);
   const [showRestart, setShowRestart] = useState(false);
-  const [bidInputs, setBidInputs] = useState([]);
-  const [hitInputs, setHitInputs] = useState([]); // null | true | false per player
-  const [subPhase, setSubPhase] = useState("bidding"); // "bidding" | "results"
+  const [savedRound] = useState(() => loadJudgementRound(state));
+  const [bidInputs, setBidInputs] = useState(savedRound.bidInputs);
+  const [hitInputs, setHitInputs] = useState(savedRound.hitInputs); // null | true | false per player
+  const [subPhase, setSubPhase] = useState(savedRound.subPhase); // "bidding" | "results"
   const [showShare, setShowShare] = useState(false);
   const [liveStatus, setLiveStatus] = useState("idle"); // idle | sending | ok | error
   const [liveRetry, setLiveRetry] = useState(0);
@@ -1772,14 +1789,23 @@ function Judgement({ t, onBack }) {
     setShowShare(false);
   };
 
-  // Reset bid/trick inputs when round changes
+  // Reset bid/hit inputs when the round actually changes. Skips the first render,
+  // so a round restored from storage after reopening the app isn't wiped.
+  const roundKey = `${state.phase}:${state.currentRound}`;
+  const lastRoundKey = useRef(roundKey);
   useEffect(() => {
+    if (lastRoundKey.current === roundKey) return;
+    lastRoundKey.current = roundKey;
     if (state.phase === "playing") {
       setBidInputs(Array(state.playerCount).fill(""));
       setHitInputs(Array(state.playerCount).fill(null));
       setSubPhase("bidding");
     }
-  }, [state.currentRound, state.phase]);
+  }, [roundKey, state.phase, state.playerCount]);
+
+  useEffect(() => {
+    localStorage.setItem(JUDGEMENT_ROUND_KEY, JSON.stringify({ round: state.currentRound, bidInputs, hitInputs, subPhase }));
+  }, [state.currentRound, bidInputs, hitInputs, subPhase]);
 
   const handleStart = () => {
     setState(s => ({
@@ -1828,6 +1854,10 @@ function Judgement({ t, onBack }) {
       bids: [],
       results: hitInputs,
     }));
+    // Reset in the same render so the results card never shows with bids cleared (NaN flash)
+    setSubPhase("bidding");
+    setBidInputs(Array(state.playerCount).fill(""));
+    setHitInputs(Array(state.playerCount).fill(null));
   };
 
   const totals = state.scores.map(arr => arr.reduce((a, b) => a + b, 0));
