@@ -1435,6 +1435,34 @@ function loadJudgementRound(state) {
   } catch { return fresh; }
 }
 
+// Competition ranking on a list already sorted by total: tied players share a
+// rank and the next rank skips (3-way tie for first → T1, T1, T1, then 4).
+function withTiedRanks(sorted) {
+  return sorted.map(p => ({
+    ...p,
+    rank: sorted.findIndex(q => q.total === p.total) + 1,
+    tied: sorted.filter(q => q.total === p.total).length > 1,
+  }));
+}
+
+function JudgementRankBadge({ rank, tied, t }) {
+  const medal = ["🥇", "🥈", "🥉"][rank - 1];
+  const label = tied ? `T${rank}` : `${rank}.`;
+  if (!medal) return <span style={{ fontSize: "16px", fontWeight: 700, color: t.rummyMuted }}>{label}</span>;
+  return (
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1 }}>
+      <span style={{ fontSize: rank === 1 ? "26px" : "20px" }}>{medal}</span>
+      {tied && <span style={{ fontSize: "10px", fontWeight: 800, color: t.rummyMuted, marginTop: "3px" }}>{label}</span>}
+    </span>
+  );
+}
+
+// "7 bid / 9 available": gold when exact, red when over, muted when under.
+function JudgementBidCount({ total, tricks, t }) {
+  const color = total === tricks ? t.rummyAccent : total > tricks ? t.rummyDanger : t.rummyMuted;
+  return <span><span style={{ color, fontWeight: 700 }}>{total} bid</span> / {tricks} available</span>;
+}
+
 function calcJudgementScore(bid, tricks) {
   if (bid === 0) return tricks === 0 ? 5 : -5;
   return tricks === bid ? bid * 10 : -(bid * 10);
@@ -1580,10 +1608,12 @@ function JudgementLive({ t, id }) {
   const started = playing || finished;
   const roundCards = rounds[data?.round]?.cards ?? 0;
   const trump = JUDGEMENT_TRUMP_CYCLE[(data?.round || 0) % 5];
-  const ranked = names
+  const ranked = withTiedRanks(names
     .map((name, i) => ({ name, i, total: (scores[i] || []).reduce((a, b) => a + b, 0), bid: bids[i] }))
-    .sort((a, b) => b.total - a.total);
+    .sort((a, b) => b.total - a.total));
   const showTable = started && !data.totalsOnly && scores[0]?.length > 0;
+  const bidsLocked = playing && data.sub === "results" && bids.length > 0;
+  const bidTotal = bids.reduce((a, b) => a + b, 0);
   const live = {
     connecting: { dot: "rgba(255,255,255,0.5)", label: "CONNECTING…" },
     live: { dot: "#4cd964", label: "LIVE" },
@@ -1644,16 +1674,22 @@ function JudgementLive({ t, id }) {
         )}
 
         {status && (
-          <div style={{ textAlign: "center", fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "12px" }}>{status}</div>
+          <div style={{ textAlign: "center", fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: bidsLocked ? "4px" : "12px" }}>{status}</div>
         )}
 
-        {started && ranked.map((p, rank) => (
-          <div key={p.i} style={{ display: "flex", alignItems: "center", gap: "14px", background: rank === 0 ? t.rummyCard : t.rummyBg, border: `2px solid ${rank === 0 ? t.rummyAccent : t.rummyCardBorder}`, borderRadius: "14px", padding: "14px 16px", marginBottom: "10px", boxShadow: rank === 0 ? t.cardShadow : "none" }}>
-            <div style={{ fontSize: rank === 0 ? "26px" : "18px", width: "34px", textAlign: "center", color: t.rummyMuted, fontWeight: 700 }}>{["🥇", "🥈", "🥉"][rank] || `${rank + 1}.`}</div>
+        {bidsLocked && (
+          <div style={{ textAlign: "center", fontSize: "14px", color: t.rummyMuted, marginBottom: "14px" }}>
+            <JudgementBidCount total={bidTotal} tricks={roundCards} t={t} />
+          </div>
+        )}
+
+        {started && ranked.map(p => (
+          <div key={p.i} style={{ display: "flex", alignItems: "center", gap: "14px", background: p.rank === 1 ? t.rummyCard : t.rummyBg, border: `2px solid ${p.rank === 1 ? t.rummyAccent : t.rummyCardBorder}`, borderRadius: "14px", padding: "14px 16px", marginBottom: "10px", boxShadow: p.rank === 1 ? t.cardShadow : "none" }}>
+            <div style={{ width: "34px", textAlign: "center", flexShrink: 0 }}><JudgementRankBadge rank={p.rank} tied={p.tied} t={t} /></div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "17px", fontWeight: 700, color: t.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
               {playing && p.bid !== undefined && (
-                <div style={{ fontSize: "12px", color: t.rummyMuted, marginTop: "2px" }}>Bid {p.bid} this round</div>
+                <div style={{ fontSize: "12px", marginTop: "2px", color: p.bid > 0 ? t.rummyDanger : t.rummyMuted, fontWeight: p.bid > 0 ? 800 : 400 }}>Bid {p.bid} this round</div>
               )}
             </div>
             <div style={{ fontSize: "20px", fontWeight: 800, color: p.total >= 0 ? t.rummyAccent : t.rummyDanger }}>{p.total > 0 ? `+${p.total}` : p.total}</div>
@@ -1861,9 +1897,9 @@ function Judgement({ t, onBack }) {
   };
 
   const totals = state.scores.map(arr => arr.reduce((a, b) => a + b, 0));
-  const ranked = state.names.slice(0, state.playerCount)
-    .map((name, i) => ({ name, total: totals[i] }))
-    .sort((a, b) => b.total - a.total);
+  const ranked = withTiedRanks(state.names.slice(0, state.playerCount)
+    .map((name, i) => ({ name, i, total: totals[i] }))
+    .sort((a, b) => b.total - a.total));
 
   const inputStyle = {
     width: "60px", padding: "8px 4px", textAlign: "center",
@@ -1991,9 +2027,9 @@ function Judgement({ t, onBack }) {
           </div>
         </div>
         <div style={{ padding: "24px 20px", maxWidth: "480px", margin: "0 auto" }}>
-          {ranked.map((p, i) => (
-            <div key={p.name} style={{ display: "flex", alignItems: "center", gap: "14px", background: i === 0 ? t.rummyCard : t.rummyBg, border: `2px solid ${i === 0 ? t.rummyAccent : t.rummyCardBorder}`, borderRadius: "14px", padding: "16px 18px", marginBottom: "10px", boxShadow: i === 0 ? t.cardShadow : "none" }}>
-              <div style={{ fontSize: i === 0 ? "28px" : "20px", width: "36px", textAlign: "center" }}>{["🥇", "🥈", "🥉"][i] || `${i + 1}.`}</div>
+          {ranked.map(p => (
+            <div key={p.i} style={{ display: "flex", alignItems: "center", gap: "14px", background: p.rank === 1 ? t.rummyCard : t.rummyBg, border: `2px solid ${p.rank === 1 ? t.rummyAccent : t.rummyCardBorder}`, borderRadius: "14px", padding: "16px 18px", marginBottom: "10px", boxShadow: p.rank === 1 ? t.cardShadow : "none" }}>
+              <div style={{ width: "36px", textAlign: "center", flexShrink: 0 }}><JudgementRankBadge rank={p.rank} tied={p.tied} t={t} /></div>
               <div style={{ flex: 1, fontFamily: "'Playfair Display', Georgia, serif", fontSize: "17px", fontWeight: 700, color: t.text }}>{p.name}</div>
               <div style={{ fontSize: "20px", fontWeight: 800, color: p.total >= 0 ? t.rummyAccent : t.rummyDanger }}>{p.total > 0 ? `+${p.total}` : p.total}</div>
             </div>
@@ -2093,11 +2129,7 @@ function Judgement({ t, onBack }) {
             <div style={{ padding: "14px 16px", borderBottom: `1px solid ${t.rummyTableBorder}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontWeight: 700, color: t.text, fontSize: "16px" }}>Enter Bids</div>
               <div style={{ fontSize: "12px", color: t.rummyMuted, textAlign: "right" }}>
-                <span>{tricks} available</span>
-                <span style={{ margin: "0 4px", color: t.rummyTableBorder }}>·</span>
-                <span style={{ color: (() => { const s = bidInputs.reduce((a, v) => { const n = parseInt(v); return a + (isNaN(n) ? 0 : n); }, 0); return s === tricks ? t.rummyAccent : s > tricks ? t.rummyDanger : t.rummyMuted; })() }}>
-                  {bidInputs.reduce((a, v) => { const n = parseInt(v); return a + (isNaN(n) ? 0 : n); }, 0)} bid
-                </span>
+                <JudgementBidCount total={bidInputs.reduce((a, v) => { const n = parseInt(v); return a + (isNaN(n) ? 0 : n); }, 0)} tricks={tricks} t={t} />
               </div>
             </div>
             {state.names.slice(0, state.playerCount).map((name, i) => {
@@ -2143,7 +2175,11 @@ function Judgement({ t, onBack }) {
           <div style={{ background: t.rummyCard, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "14px", overflow: "hidden" }}>
             <div style={{ padding: "14px 16px", borderBottom: `1px solid ${t.rummyTableBorder}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontWeight: 700, color: t.text, fontSize: "16px" }}>Results</div>
-              <div style={{ fontSize: "12px", color: t.rummyMuted }}>{hitInputs.filter(v => v !== null).length} / {state.playerCount} marked</div>
+              <div style={{ fontSize: "12px", color: t.rummyMuted, textAlign: "right" }}>
+                <JudgementBidCount total={state.bids.reduce((a, b) => a + b, 0)} tricks={tricks} t={t} />
+                <span style={{ margin: "0 4px", color: t.rummyTableBorder }}>·</span>
+                <span>{hitInputs.filter(v => v !== null).length} / {state.playerCount} marked</span>
+              </div>
             </div>
             {state.names.slice(0, state.playerCount).map((name, i) => {
               const bid = state.bids[i];
@@ -2155,11 +2191,11 @@ function Judgement({ t, onBack }) {
                     <div style={{ fontWeight: 600, color: t.text, fontSize: "14px" }}>{name}</div>
                     <div style={{ fontSize: "12px", color: t.rummyMuted }}>Bid: {bid}{score !== null && <span style={{ marginLeft: 8, fontWeight: 700, color: score >= 0 ? t.rummyAccent : t.rummyDanger }}>{score > 0 ? `+${score}` : score}</span>}</div>
                   </div>
-                  <button onClick={() => { const v = [...hitInputs]; v[i] = true; setHitInputs(v); }}
+                  <button onClick={() => setHitInputs(prev => { const v = [...prev]; v[i] = prev[i] === true ? null : true; return v; })}
                     style={{ padding: "8px 14px", borderRadius: "20px", border: `2px solid ${hit === true ? t.successBorder : t.rummyTableBorder}`, background: hit === true ? t.successBg : t.rummyBg, color: hit === true ? t.successText : t.rummyMuted, fontWeight: 700, fontSize: "13px", cursor: "pointer", fontFamily: "inherit" }}>
                     ✓ Hit
                   </button>
-                  <button onClick={() => { const v = [...hitInputs]; v[i] = false; setHitInputs(v); }}
+                  <button onClick={() => setHitInputs(prev => { const v = [...prev]; v[i] = prev[i] === false ? null : false; return v; })}
                     style={{ padding: "8px 14px", borderRadius: "20px", border: `2px solid ${hit === false ? t.rummyDanger : t.rummyTableBorder}`, background: hit === false ? "#fde8e8" : t.rummyBg, color: hit === false ? t.rummyDanger : t.rummyMuted, fontWeight: 700, fontSize: "13px", cursor: "pointer", fontFamily: "inherit" }}>
                     ✗ Bust
                   </button>
