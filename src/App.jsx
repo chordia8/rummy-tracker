@@ -1777,6 +1777,261 @@ function JudgementPositionChart({ t, names, scores, totalRounds }) {
   );
 }
 
+// ─── JUDGEMENT REPLAYS & PAST GAMES ───────────────────────────────────────────
+// A finished game is small (names + per-round scores), so a replay link carries
+// the whole game after `#replay=` (deflate + base64url; the # part never reaches
+// a server). Bids and hit/bust are recovered from the scores: bid 0 scores ±5,
+// bid N scores ±10N, positive = hit. Finished games also go to a "Past games"
+// list on this phone (localStorage `judgement-history`, newest first, max 50).
+
+const JUDGEMENT_HISTORY_KEY = "judgement-history";
+
+function judgementBidFromScore(sc) {
+  return Math.abs(sc) === 5 ? 0 : Math.abs(sc) / 10;
+}
+
+function loadPastGames() {
+  try {
+    const list = JSON.parse(localStorage.getItem(JUDGEMENT_HISTORY_KEY));
+    return Array.isArray(list) ? list : [];
+  } catch { return []; }
+}
+function savePastGame(game) {
+  const list = loadPastGames().filter(g => g.id !== game.id);
+  list.unshift(game);
+  localStorage.setItem(JUDGEMENT_HISTORY_KEY, JSON.stringify(list.slice(0, 50)));
+}
+function deletePastGame(id) {
+  localStorage.setItem(JUDGEMENT_HISTORY_KEY, JSON.stringify(loadPastGames().filter(g => g.id !== id)));
+}
+function makeGameId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function toBase64Url(bytes) {
+  let bin = "";
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function fromBase64Url(text) {
+  const b64 = text.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+}
+
+// "z" + deflated, or "j" + plain JSON where CompressionStream is unavailable.
+async function encodeReplay(game) {
+  const json = JSON.stringify({ v: 1, id: game.id ?? null, t: game.t ?? null, cfg: game.cfg, n: game.names, s: game.scores });
+  const bytes = new TextEncoder().encode(json);
+  if (typeof CompressionStream === "function") {
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    return "z" + toBase64Url(new Uint8Array(await new Response(stream).arrayBuffer()));
+  }
+  return "j" + toBase64Url(bytes);
+}
+async function decodeReplay(code) {
+  const bytes = fromBase64Url(code.slice(1));
+  let json;
+  if (code[0] === "z") {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    json = await new Response(stream).text();
+  } else if (code[0] === "j") {
+    json = new TextDecoder().decode(bytes);
+  } else {
+    throw new Error("Unknown replay format");
+  }
+  const d = JSON.parse(json);
+  const ok = d && d.v === 1 && Array.isArray(d.n) && Array.isArray(d.s) && d.n.length === d.s.length
+    && d.n.length >= 1 && d.n.length <= JUDGEMENT_MAX_PLAYERS && d.n.every(x => typeof x === "string")
+    && d.s.every(arr => Array.isArray(arr) && arr.length <= 40 && arr.length === d.s[0].length && arr.every(Number.isFinite));
+  if (!ok) throw new Error("Not a valid replay");
+  return {
+    id: typeof d.id === "string" && d.id.length <= 40 ? d.id : null,
+    t: typeof d.t === "number" ? d.t : null,
+    cfg: d.cfg || null, names: d.n, scores: d.s,
+  };
+}
+
+const REPLAY_CODE_FROM_URL = (() => {
+  try {
+    const h = window.location.hash;
+    return h.startsWith("#replay=") && h.length > 9 ? h.slice(8) : null;
+  } catch { return null; }
+})();
+
+// Builds the replay link ahead of time so the tap can open the iOS share sheet
+// immediately (Safari only allows share() right after a tap).
+function ReplayShareButton({ game, style }) {
+  const [link, setLink] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const gameJson = JSON.stringify({ id: game.id ?? null, t: game.t ?? null, cfg: game.cfg, names: game.names, scores: game.scores });
+  useEffect(() => {
+    let alive = true;
+    encodeReplay(JSON.parse(gameJson))
+      .then(code => { if (alive) setLink(`${window.location.origin}/#replay=${code}`); })
+      .catch(() => { if (alive) setLink(null); });
+    return () => { alive = false; };
+  }, [gameJson]);
+  const share = async () => {
+    if (!link) return;
+    if (typeof navigator.share === "function") {
+      try { await navigator.share({ title: "Judgement replay", url: link }); return; }
+      catch (e) { if (e?.name === "AbortError") return; }
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt("Copy this link:", link);
+    }
+  };
+  return (
+    <button onClick={share} disabled={!link} style={{ background: "#2e7d5b", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: link ? "pointer" : "default", fontFamily: "inherit", opacity: link ? 1 : 0.6, ...style }}>
+      {copied ? "Link copied ✓" : "🔗 Share replay"}
+    </button>
+  );
+}
+
+function JudgementReplay({ t, game, onBack, onDelete, onSave }) {
+  const [showBids, setShowBids] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const n = game.names.length;
+  const rounds = game.scores[0]?.length || 0;
+  const ranked = withTiedRanks(game.names
+    .map((name, i) => ({ name, i, total: game.scores[i].reduce((a, b) => a + b, 0) }))
+    .sort((a, b) => b.total - a.total));
+  const date = game.t ? new Date(game.t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : null;
+  const label = { fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em" };
+  const pill = active => ({ background: active ? t.rummyAccent : "transparent", border: "none", borderRadius: "14px", color: active ? "#fff" : t.rummyMuted, fontSize: "12px", fontWeight: 700, padding: "4px 12px", cursor: "pointer", fontFamily: "inherit" });
+
+  return (
+    <div style={{ minHeight: "100vh", background: t.rummyBg, fontFamily: "'Lora', Georgia, serif", paddingBottom: "40px" }}>
+      <div style={{ background: t.rummyHeader, position: "sticky", top: 0, zIndex: 30 }}>
+        <div style={{ padding: "20px 24px 12px", textAlign: "center", position: "relative" }}>
+          {onBack && <button onClick={onBack} style={{ position: "absolute", left: 16, top: 20, background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "8px", color: "#fff", fontSize: "20px", cursor: "pointer", padding: "6px 12px" }}>←</button>}
+          <h1 style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "22px", fontWeight: 900, color: t.rummyHeaderText, margin: "0 0 4px" }}>🎴 Judgement Replay</h1>
+          <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "12px" }}>{[date, `${rounds} rounds`, `${n} players`].filter(Boolean).join(" · ")}</div>
+        </div>
+        <div style={{ display: "flex", justifyContent: "center", gap: "10px", paddingBottom: "14px", flexWrap: "wrap" }}>
+          <ReplayShareButton game={game} />
+          {onSave && (
+            <button onClick={() => { onSave(); setSaved(true); }} disabled={saved} style={{ background: t.rummyAccent, border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: saved ? "default" : "pointer", fontFamily: "inherit" }}>{saved ? "Saved ✓" : "⭐ Save to my games"}</button>
+          )}
+          {onDelete && (
+            <button onClick={() => setConfirmDelete(true)} style={{ background: "#c0392b", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>🗑 Delete</button>
+          )}
+        </div>
+      </div>
+
+      <div style={{ padding: "20px 16px", maxWidth: "540px", margin: "0 auto" }}>
+        <div style={{ ...label, marginBottom: "10px" }}>Final standings</div>
+        {ranked.map(p => (
+          <div key={p.i} style={{ display: "flex", alignItems: "center", gap: "14px", background: p.rank === 1 ? t.rummyCard : t.rummyBg, border: `2px solid ${p.rank === 1 ? t.rummyAccent : t.rummyCardBorder}`, borderRadius: "14px", padding: "14px 16px", marginBottom: "10px", boxShadow: p.rank === 1 ? t.cardShadow : "none" }}>
+            <div style={{ width: "34px", textAlign: "center", flexShrink: 0 }}><JudgementRankBadge rank={p.rank} tied={p.tied} t={t} /></div>
+            <div style={{ flex: 1, minWidth: 0, fontFamily: "'Playfair Display', Georgia, serif", fontSize: "17px", fontWeight: 700, color: t.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
+            <div style={{ fontSize: "20px", fontWeight: 800, color: p.total >= 0 ? t.rummyAccent : t.rummyDanger }}>{p.total > 0 ? `+${p.total}` : p.total}</div>
+          </div>
+        ))}
+
+        {rounds >= 2 && n >= 2 && (
+          <>
+            <div style={{ ...label, margin: "24px 0 10px" }}>Position over time</div>
+            <JudgementPositionChart t={t} names={game.names} scores={game.scores} totalRounds={rounds} />
+          </>
+        )}
+
+        {rounds > 0 && (
+          <>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "24px 0 10px" }}>
+              <div style={label}>Round by round</div>
+              <div style={{ display: "flex", background: t.rummyCard, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "16px", padding: "2px" }}>
+                <button onClick={() => setShowBids(false)} style={pill(!showBids)}>Scores</button>
+                <button onClick={() => setShowBids(true)} style={pill(showBids)}>Bids</button>
+              </div>
+            </div>
+            <JudgementScoreboard t={t} names={game.names} scores={game.scores} showBids={showBids} />
+          </>
+        )}
+      </div>
+
+      {confirmDelete && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
+          <div style={{ background: t.rummyCard, borderRadius: "20px", padding: "28px 24px", maxWidth: "360px", width: "100%", textAlign: "center", boxShadow: "0 8px 40px rgba(0,0,0,0.3)" }}>
+            <div style={{ fontSize: "32px", marginBottom: "12px" }}>🗑</div>
+            <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 700, color: t.text, marginBottom: "8px" }}>Delete this game?</div>
+            <div style={{ color: t.rummyMuted, fontSize: "14px", marginBottom: "24px" }}>It's removed from Past games on this phone. Replay links you've already shared keep working.</div>
+            <div style={{ display: "flex", gap: "12px" }}>
+              <button onClick={() => setConfirmDelete(false)} style={{ flex: 1, padding: "12px", background: t.rummyBg, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "12px", color: t.text, fontSize: "15px", fontFamily: "inherit", cursor: "pointer" }}>Cancel</button>
+              <button onClick={onDelete} style={{ flex: 1, padding: "12px", background: "#c0392b", border: "none", borderRadius: "12px", color: "#fff", fontSize: "15px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Opened from a replay link: unpack the game from the URL, then show it.
+function JudgementReplayLink({ t, code, onExit }) {
+  const [game, setGame] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    document.title = "Judgement · Replay";
+    let alive = true;
+    decodeReplay(code)
+      .then(g => { if (alive) setGame(g); })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [code]);
+  if (game) {
+    return <JudgementReplay t={t} game={game} onBack={onExit}
+      onSave={() => savePastGame({ ...game, id: game.id || `link-${game.t ?? ""}-${game.names.join("|")}` })} />;
+  }
+  return (
+    <div style={{ minHeight: "100vh", background: t.rummyBg, display: "flex", alignItems: "center", justifyContent: "center", padding: "24px", fontFamily: "'Lora', Georgia, serif" }}>
+      <div style={{ background: t.rummyCard, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "14px", padding: "28px 20px", textAlign: "center", color: t.rummyMuted, fontSize: "14px", maxWidth: "360px" }}>
+        {failed ? (
+          <>
+            <div style={{ fontSize: "32px", marginBottom: "8px" }}>🤔</div>
+            This replay link looks incomplete. Ask for the link again; it may have been cut off when it was copied.
+            <div><button onClick={onExit} style={{ marginTop: "16px", background: t.rummyAccent, border: "none", borderRadius: "12px", color: "#fff", fontSize: "14px", fontWeight: 700, padding: "10px 18px", cursor: "pointer", fontFamily: "inherit" }}>Open the app</button></div>
+          </>
+        ) : "Loading replay…"}
+      </div>
+    </div>
+  );
+}
+
+// "Past games" list on the Judgement start screen.
+function JudgementPastGames({ t, onOpen }) {
+  const [games] = useState(loadPastGames);
+  if (games.length === 0) return null;
+  return (
+    <div style={{ marginTop: "32px" }}>
+      <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "18px", fontWeight: 700, color: t.text, marginBottom: "12px" }}>Past Games</div>
+      {games.map(g => {
+        const totals = g.scores.map(arr => arr.reduce((a, b) => a + b, 0));
+        const top = Math.max(...totals);
+        const winners = g.names.filter((_, i) => totals[i] === top).join(" & ");
+        const rounds = g.scores[0]?.length || 0;
+        const date = g.t ? new Date(g.t).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "Saved game";
+        return (
+          <div key={g.id} onClick={() => onOpen(g)} style={{ display: "flex", alignItems: "center", gap: "12px", background: t.rummyCard, border: `1px solid ${t.rummyTableBorder}`, borderRadius: "12px", padding: "12px 14px", marginBottom: "8px", cursor: "pointer", textAlign: "left" }}>
+            <div style={{ fontSize: "22px" }}>🏆</div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700, color: t.text, fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{winners} · {top > 0 ? `+${top}` : top}</div>
+              <div style={{ fontSize: "12px", color: t.rummyMuted }}>{date} · {g.names.length} players · {rounds} rounds</div>
+            </div>
+            <div style={{ fontSize: "20px", color: t.rummyMuted }}>›</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ─── JUDGEMENT LIVE VIEWER ────────────────────────────────────────────────────
 
 function JudgementLive({ t, id }) {
@@ -1931,7 +2186,7 @@ function JudgementLive({ t, id }) {
 }
 
 // Round-by-round table, sorted by total, with rank movement since last round.
-function JudgementScoreboard({ t, names, scores: allScores }) {
+function JudgementScoreboard({ t, names, scores: allScores, showBids = false }) {
   const totals = allScores.map(arr => arr.reduce((a, b) => a + b, 0));
   const sorted = names
     .map((name, pi) => ({ name, pi, total: totals[pi], scores: allScores[pi] || [] }))
@@ -1976,7 +2231,7 @@ function JudgementScoreboard({ t, names, scores: allScores }) {
                     </div>
                   </td>
                   {scores.map((sc, ri) => (
-                    <td key={ri} style={{ padding: "9px 8px", textAlign: "center", color: sc >= 0 ? t.rummyAccent : t.rummyDanger, fontWeight: 600 }}>{sc > 0 ? `+${sc}` : sc}</td>
+                    <td key={ri} style={{ padding: "9px 8px", textAlign: "center", color: sc >= 0 ? t.rummyAccent : t.rummyDanger, fontWeight: 600 }}>{showBids ? `${judgementBidFromScore(sc)}${sc > 0 ? "✓" : "✗"}` : (sc > 0 ? `+${sc}` : sc)}</td>
                   ))}
                   <td style={{ padding: "9px 8px", textAlign: "center", fontWeight: 800, color: total >= 0 ? t.rummyAccent : t.rummyDanger, whiteSpace: "nowrap" }}>{total > 0 ? `+${total}` : total}</td>
                 </tr>
@@ -2001,6 +2256,7 @@ function Judgement({ t, onBack }) {
   const [subPhase, setSubPhase] = useState(savedRound.subPhase); // "bidding" | "results"
   const [showShare, setShowShare] = useState(false);
   const [showNames, setShowNames] = useState(false);
+  const [replayGame, setReplayGame] = useState(null); // a Past game being viewed
   const [liveStatus, setLiveStatus] = useState("idle"); // idle | sending | ok | error
   const [liveRetry, setLiveRetry] = useState(0);
 
@@ -2071,6 +2327,8 @@ function Judgement({ t, onBack }) {
       currentRound: 0,
       bids: [],
       results: [],
+      gameId: makeGameId(),
+      finishedAt: null,
     }));
   };
 
@@ -2102,6 +2360,11 @@ function Judgement({ t, onBack }) {
     });
     const newScores = state.scores.map((arr, i) => [...arr, roundScores[i]]);
     const isLast = state.currentRound === ROUNDS.length - 1;
+    const gameId = state.gameId || makeGameId(); // games started before Past games existed get one now
+    const finishedAt = isLast ? Date.now() : state.finishedAt ?? null;
+    if (isLast) {
+      savePastGame({ id: gameId, t: finishedAt, cfg: roundConfig, names: state.names.slice(0, state.playerCount), scores: newScores.slice(0, state.playerCount) });
+    }
     setState(s => ({
       ...s,
       scores: newScores,
@@ -2109,6 +2372,8 @@ function Judgement({ t, onBack }) {
       phase: isLast ? "finished" : "playing",
       bids: [],
       results: hitInputs,
+      gameId,
+      finishedAt,
     }));
     // Reset in the same render so the results card never shows with bids cleared (NaN flash)
     setSubPhase("bidding");
@@ -2155,6 +2420,12 @@ function Judgement({ t, onBack }) {
       <JudgementPositionChart t={t} names={state.names.slice(0, state.playerCount)} scores={state.scores.slice(0, state.playerCount)} totalRounds={ROUNDS.length} />
     </>
   );
+
+  // ── Past game replay ──
+  if (replayGame) {
+    return <JudgementReplay t={t} game={replayGame} onBack={() => setReplayGame(null)}
+      onDelete={() => { deletePastGame(replayGame.id); setReplayGame(null); }} />;
+  }
 
   // ── Setup screen ──
   if (state.phase === "setup") {
@@ -2243,6 +2514,7 @@ function Judgement({ t, onBack }) {
           <button onClick={handleStart} style={{ marginTop: "24px", width: "100%", padding: "14px", background: t.rummyAccent, border: "none", borderRadius: "12px", color: "#fff", fontSize: "16px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
             Start Game →
           </button>
+          <JudgementPastGames t={t} onOpen={setReplayGame} />
         </div>
       </div>
     );
@@ -2258,8 +2530,9 @@ function Judgement({ t, onBack }) {
             <h1 style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "24px", fontWeight: 900, color: t.rummyHeaderText, margin: "0 0 4px" }}>Final Scores</h1>
             <div style={{ color: "rgba(255,255,255,0.65)", fontSize: "13px" }}>Judgement · {ROUNDS.length} rounds complete</div>
           </div>
-          <div style={{ display: "flex", justifyContent: "center", paddingBottom: "16px", gap: "10px" }}>
+          <div style={{ display: "flex", justifyContent: "center", paddingBottom: "16px", gap: "10px", flexWrap: "wrap", padding: "0 12px 16px" }}>
             {liveButton}
+            <ReplayShareButton game={{ id: state.gameId ?? null, t: state.finishedAt ?? null, cfg: roundConfig, names: state.names.slice(0, state.playerCount), scores: state.scores.slice(0, state.playerCount) }} />
             <button onClick={() => setShowRestart(true)} style={{ background: "#c0392b", border: "none", borderRadius: "20px", color: "#fff", fontSize: "13px", fontWeight: 700, padding: "7px 18px", cursor: "pointer", fontFamily: "inherit" }}>🔄 New Game</button>
           </div>
         </div>
@@ -2271,6 +2544,7 @@ function Judgement({ t, onBack }) {
               <div style={{ fontSize: "20px", fontWeight: 800, color: p.total >= 0 ? t.rummyAccent : t.rummyDanger }}>{p.total > 0 ? `+${p.total}` : p.total}</div>
             </div>
           ))}
+          <div style={{ textAlign: "center", fontSize: "12px", color: t.rummyMuted, margin: "4px 0 0" }}>Saved to Past Games on this phone · Share replay sends a link anyone can open</div>
           {positionChart}
         </div>
         {shareModal}
@@ -2355,11 +2629,6 @@ function Judgement({ t, onBack }) {
             );
           })}
         </div>
-
-        {/* Scoreboard */}
-        {state.scores[0]?.length > 0 && (
-          <JudgementScoreboard t={t} names={state.names.slice(0, state.playerCount)} scores={state.scores} />
-        )}
 
         <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "6px" }}>
           <button onClick={() => setShowNames(true)} style={{ background: "none", border: "none", color: t.rummyAccent, fontSize: "13px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", padding: "4px 2px" }}>✏️ Edit names</button>
@@ -2459,6 +2728,14 @@ function Judgement({ t, onBack }) {
         )}
 
         {positionChart}
+
+        {/* Scoreboard: round-by-round table, at the bottom so entry stays on top */}
+        {state.scores[0]?.length > 0 && (
+          <>
+            <div style={{ fontSize: "11px", fontWeight: 700, color: t.rummyAccent, textTransform: "uppercase", letterSpacing: "0.08em", margin: "24px 0 10px" }}>Round by round</div>
+            <JudgementScoreboard t={t} names={state.names.slice(0, state.playerCount)} scores={state.scores} />
+          </>
+        )}
       </div>
 
       {shareModal}
@@ -2586,7 +2863,7 @@ function RecipesHub({ t, onBack, onSelectRecipe }) {
 
 export default function App() {
   const [darkMode, setDarkMode] = useState(false);
-  const [screen, setScreen] = useState(LIVE_ID_FROM_URL ? "live" : "home");
+  const [screen, setScreen] = useState(LIVE_ID_FROM_URL ? "live" : REPLAY_CODE_FROM_URL ? "replay-link" : "home");
   const t = THEMES[darkMode ? "dark" : "light"];
 
   return (
@@ -2619,6 +2896,10 @@ export default function App() {
       {screen === "game-canasta" && <CanastaRules t={t} onBack={() => setScreen("games")} />}
       {screen === "game-judgement" && <Judgement t={t} onBack={() => setScreen("games")} />}
       {screen === "live" && <JudgementLive t={t} id={LIVE_ID_FROM_URL} />}
+      {screen === "replay-link" && (
+        <JudgementReplayLink t={t} code={REPLAY_CODE_FROM_URL}
+          onExit={() => { window.history.replaceState(null, "", "/"); document.title = "Aadesh's App"; setScreen("home"); }} />
+      )}
     </div>
   );
 }
