@@ -1,38 +1,72 @@
-// ─── THEME ───────────────────────────────────────────────────────────────────
+// ─── DESIGN TOKENS ───────────────────────────────────────────────────────────
+// "Card stock": white playing-card surfaces on a grey table, black and card-red
+// ink, card-back blue for actions. Dark mode is the night table: green-black
+// felt with dark cards. Every component takes `t` (one of these) as a prop.
 
 export const THEMES = {
   light: {
-    bg: "#f5ede0", bgAlt: "#faf7f2", bgCard: "#fffbf5", border: "#e8ddd0",
-    borderAccent: "#c9955a", text: "#3d2b1a", textMuted: "#9a8570", textBody: "#5c4a2a",
-    accent: "#c9955a", accentDark: "#8b4513", accentLight: "#e8b87a",
-    gold: "#c9a84c", goldLight: "#e8c96d",
-    headerGrad: "linear-gradient(135deg, #8b4513 0%, #c9955a 50%, #e8b87a 100%)",
-    cardShadow: "0 4px 20px rgba(180,120,60,0.12)",
-    tipBg: "#fef3e2", tipBorder: "#f0d9b0", tipText: "#7a5500",
-    successBg: "#d4edda", successBorder: "#5a9e6f", successText: "#2d6a4f",
-    inputBg: "#fff", inputBorder: "#c9b99a",
-    rummyBg: "#f5ede0", rummyCard: "#fffbf5", rummyCardBorder: "#e8ddd0",
-    rummyHeader: "linear-gradient(135deg, #3d2b1a 0%, #6b4c2a 100%)",
-    rummyHeaderText: "#f5ede0", rummyMuted: "#9a8570",
-    rummyAccent: "#c9a84c", rummyAccentLight: "#e8c96d",
-    rummyDanger: "#c0392b", rummyTableBorder: "#e8ddd0", rummyInputBg: "#faf7f2",
-    toggle: "#e8ddd0", toggleIcon: "🌙",
+    mode: "light",
+    table: "#ECECE7",      // page background
+    card: "#FFFFFF",       // surfaces (lists, cards, sheets)
+    sunk: "#F4F4F0",       // inputs, insets, table headers
+    ink: "#18191D",        // primary text
+    body: "#3A3C43",       // long-form text
+    muted: "#5F626A",      // secondary text (≥4.5:1 on card and table)
+    line: "#DCDDD6",       // hairlines inside surfaces
+    lineStrong: "#C2C3BB", // input and button outlines
+    red: "#C4202F",        // card red: hearts/diamonds, negative scores, destructive
+    redSoft: "#FBE8E9",
+    blue: "#1F4FB5",       // card-back blue: primary actions, selection, focus
+    blueSoft: "#E6ECF9",
+    onBlue: "#FFFFFF",
+    green: "#16794B",      // hit, success, live
+    greenSoft: "#E2F2E9",
+    inkFill: "#18191D",    // filled chips (done rounds, running-timer bar)
+    onInkFill: "#FFFFFF",
+    scrim: "rgba(16,18,20,0.42)",
+    sheetShadow: "0 -8px 32px rgba(16,18,20,0.16)",
   },
   dark: {
-    bg: "#0f1117", bgAlt: "#1a1f2e", bgCard: "#1a1f2e", border: "#2a3040",
-    borderAccent: "#c9a84c", text: "#e8dfc8", textMuted: "#6b7a99", textBody: "#8891a8",
-    accent: "#c9a84c", accentDark: "#a07830", accentLight: "#e8c96d",
-    gold: "#c9a84c", goldLight: "#e8c96d",
-    headerGrad: "linear-gradient(135deg, #1a1f2e 0%, #0f1117 100%)",
-    cardShadow: "0 4px 20px rgba(0,0,0,0.4)",
-    tipBg: "#1e2535", tipBorder: "#2a3040", tipText: "#c9a84c",
-    successBg: "#1a2e1a", successBorder: "#5a9e6f", successText: "#7ecc94",
-    inputBg: "#0f1117", inputBorder: "#2a3040",
-    rummyBg: "#0f1117", rummyCard: "#1a1f2e", rummyCardBorder: "#2a3040",
-    rummyHeader: "linear-gradient(135deg, #1a1f2e 0%, #0f1117 100%)",
-    rummyHeaderText: "#e8dfc8", rummyMuted: "#6b7a99",
-    rummyAccent: "#c9a84c", rummyAccentLight: "#e8c96d",
-    rummyDanger: "#e87070", rummyTableBorder: "#2a3040", rummyInputBg: "#0f1117",
-    toggle: "#2a3040", toggleIcon: "☀️",
+    mode: "dark",
+    table: "#0D1411",
+    card: "#161F1B",
+    sunk: "#101815",
+    ink: "#EDEEE8",
+    body: "#CBCEC6",
+    muted: "#949C95",
+    line: "#26312C",
+    lineStrong: "#3A4842",
+    red: "#F2676E",
+    redSoft: "#3A1D21",
+    blue: "#86A8FF",
+    blueSoft: "#1C2A47",
+    onBlue: "#0B1220",
+    green: "#5CC98F",
+    greenSoft: "#15322A",
+    inkFill: "#EDEEE8",
+    onInkFill: "#0D1411",
+    scrim: "rgba(0,0,0,0.6)",
+    sheetShadow: "0 -8px 32px rgba(0,0,0,0.5)",
   },
 };
+
+// One family, two voices: Archivo at normal width for reading, condensed and
+// heavy for titles and every number (like the index in a card's corner).
+export const FONT = "'Archivo', -apple-system, BlinkMacSystemFont, system-ui, sans-serif";
+
+export const display = (size, weight = 800) => ({
+  fontFamily: FONT,
+  fontStretch: "72%",
+  fontWeight: weight,
+  fontSize: size,
+  lineHeight: 1.02,
+  letterSpacing: "-0.01em",
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const num = { fontVariantNumeric: "tabular-nums" };
+
+export const RADIUS = { card: 14, button: 10, input: 8, chip: 6 };
+
+// Signed score with a true minus sign: +20, −10, 0
+export const signed = v => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");

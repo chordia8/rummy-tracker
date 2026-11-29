@@ -1,160 +1,155 @@
 import { useState, useEffect, useRef } from "react";
 import { recipeData } from "./data";
+import { display, num, RADIUS } from "../theme";
+import { Screen, Content, TopBar, Group, Button, Icon } from "../ui";
 
-// ─── SHARED UTILS ─────────────────────────────────────────────────────────────
+// ─── TIME FORMATS ─────────────────────────────────────────────────────────────
 
-function formatTime(seconds) {
+// Step length: "5 min", "90 sec" → "1 min 30 sec"
+function formatDuration(seconds) {
   const m = Math.floor(seconds / 60), s = seconds % 60;
-  if (m === 0) return `${s}s`;
-  if (s === 0) return `${m}m`;
-  return `${m}m ${s}s`;
+  if (m === 0) return `${s} sec`;
+  if (s === 0) return `${m} min`;
+  return `${m} min ${s} sec`;
+}
+// Countdown: "4:05"
+function clock(seconds) {
+  const m = Math.floor(seconds / 60), s = seconds % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-// ─── TIMER (stateless display, state lives in parent) ─────────────────────────
+// ─── TIMER (stateless display, state lives in RecipeView) ─────────────────────
 
-export function TimerButton({ stepId, duration, timerState, onTimerAction, t }) {
+function TimerButton({ stepId, duration, timerState, onTimerAction, t }) {
   const { timeLeft, running, done } = timerState;
   const progress = 1 - timeLeft / duration;
-  const circumference = 2 * Math.PI * 18;
-  const btnBg = done ? t.successBg : running ? t.tipBg : t.bgAlt;
-  const btnBorder = done ? t.successBorder : running ? t.gold : t.inputBorder;
-  const btnColor = done ? t.successText : running ? t.tipText : t.textBody;
+  const R = 13;
+  const circumference = 2 * Math.PI * R;
+  const paused = !running && !done && timeLeft < duration;
+  const tone = done ? { bg: t.greenSoft, fg: t.green, border: t.green }
+    : running ? { bg: t.blueSoft, fg: t.blue, border: t.blue }
+    : { bg: t.card, fg: t.ink, border: t.lineStrong };
+  const label = done ? "Done. Tap to reset"
+    : running ? `${clock(timeLeft)} left, tap to pause`
+    : paused ? `Paused at ${clock(timeLeft)}, tap to resume`
+    : `Start ${formatDuration(duration)} timer`;
 
   return (
-    <button onClick={() => onTimerAction(stepId)} style={{
-      display: "flex", alignItems: "center", gap: "10px",
-      background: btnBg, border: `2px solid ${btnBorder}`,
-      borderRadius: "40px", padding: "8px 16px 8px 10px",
-      cursor: "pointer", fontFamily: "inherit", fontSize: "14px",
-      fontWeight: 600, color: btnColor, transition: "all 0.2s", marginTop: "10px",
+    <button type="button" className="press" onClick={() => onTimerAction(stepId)} style={{
+      display: "inline-flex", alignItems: "center", gap: 10, marginTop: 14,
+      background: tone.bg, border: `1px solid ${tone.border}`, borderRadius: RADIUS.button,
+      padding: "6px 14px 6px 6px", minHeight: 48, cursor: "pointer",
+      fontSize: 15, fontWeight: 600, color: tone.fg, ...num,
     }}>
-      <svg width="40" height="40" viewBox="0 0 40 40">
-        <circle cx="20" cy="20" r="18" fill="none" stroke={t.border} strokeWidth="3" />
-        <circle cx="20" cy="20" r="18" fill="none" stroke={btnBorder} strokeWidth="3"
-          strokeDasharray={circumference} strokeDashoffset={circumference * (1 - progress)}
-          strokeLinecap="round" transform="rotate(-90 20 20)"
-          style={{ transition: "stroke-dashoffset 1s linear" }} />
-        <text x="20" y="20" textAnchor="middle" dominantBaseline="central"
-          fontSize="9" fontWeight="700" fill={btnColor} fontFamily="inherit">
-          {done ? "✓" : formatTime(timeLeft)}
-        </text>
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true" style={{ flexShrink: 0 }}>
+        <circle cx="17" cy="17" r={R} fill="none" stroke={t.line} strokeWidth="3" />
+        {(running || paused || done) && (
+          <circle cx="17" cy="17" r={R} fill="none" stroke={tone.border} strokeWidth="3"
+            strokeDasharray={circumference} strokeDashoffset={circumference * (1 - progress)}
+            strokeLinecap="round" transform="rotate(-90 17 17)" style={{ transition: "stroke-dashoffset 1s linear" }} />
+        )}
+        <g transform="translate(9 9)" stroke={tone.fg} fill="none" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          {done ? <path d="M3 8.5l3.2 3.2L13 5" /> : running ? <path d="M6 4v8M10 4v8" /> : <path d="M5.5 3.5l7 4.5-7 4.5z" fill={tone.fg} />}
+        </g>
       </svg>
-      {done ? "Done! Reset" : running ? "Tap to pause" : `Start ${formatTime(duration)} timer`}
+      {label}
     </button>
   );
 }
 
-// ─── ACTIVE TIMERS BAR ────────────────────────────────────────────────────────
+// ─── RUNNING TIMERS BAR ───────────────────────────────────────────────────────
 
-export function ActiveTimersBar({ timerStates, steps, onTimerAction, t }) {
+function ActiveTimersBar({ timerStates, steps, onTimerAction, t }) {
   const running = steps.filter(s => s.duration && timerStates[s.id]?.running);
   if (running.length === 0) return null;
   return (
-    <div style={{
-      position: "sticky", top: 0, zIndex: 20,
-      background: t.tipBg, borderBottom: `2px solid ${t.tipBorder}`,
-      padding: "10px 16px", display: "flex", gap: "10px", flexWrap: "wrap",
-      alignItems: "center",
-    }}>
-      <span style={{ fontSize: "12px", fontWeight: 700, color: t.tipText, textTransform: "uppercase", letterSpacing: "0.06em" }}>⏱ Running</span>
-      {running.map(step => {
-        const ts = timerStates[step.id];
-        return (
-          <div key={step.id} onClick={() => onTimerAction(step.id)} style={{
-            display: "flex", alignItems: "center", gap: "6px",
-            background: t.bgCard, border: `1px solid ${t.gold}`,
-            borderRadius: "20px", padding: "5px 12px", cursor: "pointer",
-            fontSize: "13px", fontWeight: 600, color: t.tipText,
+    <div style={{ position: "sticky", top: 0, zIndex: 20, background: t.inkFill, color: t.onInkFill, paddingTop: "env(safe-area-inset-top)" }}>
+      <div style={{ maxWidth: 560, margin: "0 auto", padding: "8px 12px", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <Icon name="timer" size={18} style={{ opacity: 0.8 }} />
+        {running.map(step => (
+          <button key={step.id} type="button" className="press" onClick={() => onTimerAction(step.id)} aria-label={`Pause ${step.title}`} style={{
+            display: "flex", alignItems: "center", gap: 8, minHeight: 36, padding: "0 10px",
+            background: "transparent", border: `1px solid ${t.mode === "dark" ? "rgba(13,20,17,0.25)" : "rgba(255,255,255,0.28)"}`,
+            borderRadius: 8, color: t.onInkFill, fontSize: 14, fontWeight: 600, cursor: "pointer",
           }}>
-            <span>{step.title}</span>
-            <span style={{ color: t.accent, fontVariantNumeric: "tabular-nums" }}>{formatTime(ts.timeLeft)}</span>
-            <span style={{ fontSize: "11px", color: t.textMuted }}>⏸</span>
-          </div>
-        );
-      })}
+            <span style={{ maxWidth: 150, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{step.title}</span>
+            <span style={{ ...display(18, 750) }}>{clock(timerStates[step.id].timeLeft)}</span>
+            <Icon name="pause" size={14} />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
 
-// ─── RECIPE COMPONENTS ────────────────────────────────────────────────────────
+// ─── RECIPE PARTS ─────────────────────────────────────────────────────────────
 
-export function CheckItem({ label, t }) {
+function CheckItem({ label, t }) {
   const [checked, setChecked] = useState(false);
   return (
-    <div onClick={() => setChecked(!checked)} style={{
-      display: "flex", alignItems: "flex-start", gap: "8px",
-      padding: "4px 0", cursor: "pointer", opacity: checked ? 0.45 : 1, transition: "opacity 0.2s",
+    <button type="button" role="checkbox" aria-checked={checked} onClick={() => setChecked(!checked)} style={{
+      display: "flex", alignItems: "flex-start", gap: 12, width: "100%", textAlign: "left",
+      padding: "8px 0", background: "none", border: "none", cursor: "pointer", color: checked ? t.muted : t.body,
     }}>
-      <div style={{
-        minWidth: "18px", height: "18px", borderRadius: "4px",
-        border: `2px solid ${checked ? t.successBorder : t.inputBorder}`,
-        background: checked ? t.successBorder : "transparent",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        marginTop: "1px", transition: "all 0.2s",
+      <span style={{
+        width: 22, height: 22, borderRadius: 6, flexShrink: 0, marginTop: -1,
+        border: `1.5px solid ${checked ? t.green : t.lineStrong}`, background: checked ? t.green : t.card,
+        display: "flex", alignItems: "center", justifyContent: "center", color: t.mode === "dark" ? t.table : "#fff",
       }}>
-        {checked && <span style={{ color: "#fff", fontSize: "11px", fontWeight: 800 }}>✓</span>}
-      </div>
-      <span style={{ fontSize: "13px", color: t.textBody, lineHeight: 1.4, textDecoration: checked ? "line-through" : "none" }}>{label}</span>
-    </div>
+        {checked && <Icon name="check" size={16} stroke={2.6} />}
+      </span>
+      <span style={{ fontSize: 16, lineHeight: 1.35, textDecoration: checked ? "line-through" : "none" }}>{label}</span>
+    </button>
   );
 }
 
-export function GatherSection({ gather, t, scaleIngredient }) {
+function GatherSection({ gather, t, scaleIngredient }) {
   const scale = scaleIngredient || (x => x);
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginTop: "10px" }}>
-      {[["🛒 Ingredients", gather.ingredients], ["🍳 Equipment", gather.equipment]].map(([label, items]) => (
-        <div key={label}>
-          <div style={{ fontSize: "12px", fontWeight: 700, color: t.accent, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "8px" }}>{label}</div>
-          {items.map((item, i) => <CheckItem key={i} label={label.includes("Ingredients") ? scale(item) : item} t={t} />)}
+    <div style={{ marginTop: 6 }}>
+      {[["Ingredients", gather.ingredients, true], ["Equipment", gather.equipment, false]].map(([label, items, scaled]) => (
+        <div key={label} style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 14, fontWeight: 650, color: t.muted, marginBottom: 2 }}>{label}</div>
+          {items.map((item, i) => <CheckItem key={i} label={scaled ? scale(item) : item} t={t} />)}
         </div>
       ))}
     </div>
   );
 }
 
-export function StepCard({ step, index, expanded, onToggle, timerState, onTimerAction, t, scaleIngredient }) {
+function StepCard({ step, index, expanded, onToggle, timerState, onTimerAction, t, scaleIngredient }) {
   const hasTimer = !!step.duration;
   const timerRunning = hasTimer && timerState?.running;
   const timerDone = hasTimer && timerState?.done;
+  const bodyId = `step-${step.id}`;
 
   return (
-    <div style={{
-      background: expanded ? t.bgCard : t.bgAlt,
-      border: `2px solid ${expanded ? t.borderAccent : timerRunning ? t.gold : t.border}`,
-      borderRadius: "16px", padding: "18px 22px", cursor: "pointer",
-      transition: "all 0.25s", boxShadow: expanded ? t.cardShadow : "none",
-    }}>
-      <div onClick={onToggle} style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-        <div style={{
-          minWidth: "34px", height: "34px", borderRadius: "50%",
-          background: expanded ? t.accent : timerRunning ? t.gold : t.border,
-          color: expanded || timerRunning ? "#fff" : t.textMuted,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          fontWeight: 800, fontSize: index === 0 ? "16px" : "14px", transition: "all 0.25s", flexShrink: 0,
-        }}>
-          {index === 0 ? "📋" : index}
-        </div>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "16px", fontWeight: 700, color: t.text }}>
-            {step.title}
-          </div>
+    <Group t={t} style={{ borderColor: timerRunning ? t.blue : t.line }}>
+      <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={bodyId} style={{
+        display: "flex", alignItems: "center", gap: 14, width: "100%", textAlign: "left",
+        padding: "14px 14px 14px 16px", minHeight: 60, background: "none", border: "none", cursor: "pointer", color: t.ink,
+      }}>
+        <span style={{ width: 26, flexShrink: 0, display: "flex", justifyContent: "center", color: timerRunning ? t.blue : t.ink }}>
+          {index === 0 ? <Icon name="gather" size={24} /> : <span style={{ ...display(28) }}>{index}</span>}
+        </span>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span style={{ display: "block", fontSize: 17, fontWeight: 650, lineHeight: 1.25 }}>{step.title}</span>
           {!expanded && hasTimer && (
-            <div style={{ fontSize: "12px", color: timerRunning ? t.gold : timerDone ? t.successText : t.textMuted, marginTop: "2px" }}>
-              {timerRunning ? `⏱ ${formatTime(timerState.timeLeft)} remaining` : timerDone ? "✓ Done" : `⏱ ${formatTime(step.duration)}`}
-            </div>
+            <span style={{ display: "block", fontSize: 14, marginTop: 2, fontWeight: timerRunning || timerDone ? 600 : 400, color: timerRunning ? t.blue : timerDone ? t.green : t.muted, ...num }}>
+              {timerRunning ? `${clock(timerState.timeLeft)} left` : timerDone ? "Timer done" : formatDuration(step.duration)}
+            </span>
           )}
-        </div>
-        <div style={{ fontSize: "18px", color: t.textMuted, transition: "transform 0.2s", transform: expanded ? "rotate(90deg)" : "rotate(0deg)" }}>›</div>
-      </div>
+        </span>
+        <Icon name="down" size={20} style={{ color: t.muted, transition: "transform 160ms", transform: expanded ? "rotate(180deg)" : "none" }} />
+      </button>
 
       {expanded && (
-        <div style={{ animation: "fadeIn 0.25s ease", marginTop: "14px" }}>
-          <p style={{ margin: "0 0 10px", color: t.textBody, fontSize: "15px", lineHeight: "1.6" }}>{step.instruction}</p>
+        <div id={bodyId} style={{ padding: "0 16px 16px" }}>
+          <p style={{ margin: 0, color: t.body, fontSize: 16, lineHeight: 1.55 }}>{step.instruction}</p>
           {step.gather && <GatherSection gather={step.gather} t={t} scaleIngredient={scaleIngredient} />}
           {step.tip && (
-            <div style={{ background: t.tipBg, border: `1px solid ${t.tipBorder}`, borderRadius: "10px", padding: "10px 14px", fontSize: "13px", color: t.tipText, display: "flex", gap: "8px", alignItems: "flex-start", marginTop: "12px" }}>
-              <span style={{ fontSize: "16px" }}>💡</span>
+            <div style={{ display: "flex", gap: 10, marginTop: 14, padding: "10px 12px", background: t.sunk, borderRadius: RADIUS.input, color: t.body, fontSize: 15, lineHeight: 1.45 }}>
+              <Icon name="tip" size={18} style={{ color: t.muted, marginTop: 1 }} />
               <span>{step.tip}</span>
             </div>
           )}
@@ -163,38 +158,22 @@ export function StepCard({ step, index, expanded, onToggle, timerState, onTimerA
           )}
         </div>
       )}
-    </div>
+    </Group>
   );
 }
 
-// ─── OVERVIEW DROPDOWN ────────────────────────────────────────────────────────
-
-export function OverviewDropdown({ overview, t, onClose }) {
+function OverviewList({ overview, t }) {
   return (
-    <div style={{
-      position: "absolute", top: "100%", left: 0, right: 0, zIndex: 50,
-      background: t.bgCard, border: `1px solid ${t.border}`,
-      borderRadius: "14px", marginTop: "8px", padding: "16px",
-      boxShadow: "0 8px 32px rgba(0,0,0,0.15)",
-    }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-        <div style={{ fontSize: "12px", fontWeight: 700, color: t.accent, textTransform: "uppercase", letterSpacing: "0.08em" }}>Recipe Overview</div>
-        <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: t.textMuted, fontSize: "18px", lineHeight: 1 }}>✕</button>
-      </div>
+    <Group t={t} style={{ marginBottom: 16 }}>
       {overview.map((item, i) => (
-        <div key={i} style={{ display: "flex", gap: "12px", alignItems: "flex-start", marginBottom: "10px" }}>
-          <div style={{
-            minWidth: "24px", height: "24px", borderRadius: "50%", background: t.bgAlt,
-            border: `1px solid ${t.border}`, display: "flex", alignItems: "center",
-            justifyContent: "center", fontSize: "11px", fontWeight: 700, color: t.textMuted, flexShrink: 0,
-          }}>{i + 1}</div>
-          <div>
-            <span style={{ fontSize: "13px", fontWeight: 700, color: t.text }}>{item.step}: </span>
-            <span style={{ fontSize: "13px", color: t.textBody }}>{item.summary}</span>
-          </div>
+        <div key={i} className="row" style={{ display: "flex", gap: 12, padding: "10px 16px", alignItems: "baseline" }}>
+          <span style={{ ...display(18, 750), color: t.muted, width: 18, flexShrink: 0, textAlign: "right" }}>{i + 1}</span>
+          <span style={{ fontSize: 15, lineHeight: 1.45, color: t.body }}>
+            <span style={{ fontWeight: 650, color: t.ink }}>{item.step}. </span>{item.summary}
+          </span>
         </div>
       ))}
-    </div>
+    </Group>
   );
 }
 
@@ -217,7 +196,7 @@ function unlockAudioCtx() {
     src.buffer = buf;
     src.connect(ctx.destination);
     src.start(0);
-  } catch (e) {}
+  } catch { /* audio unavailable */ }
 }
 
 function playAlarm() {
@@ -239,10 +218,12 @@ function playAlarm() {
       osc.start(start);
       osc.stop(start + 0.25);
     });
-  } catch (e) {}
+  } catch { /* audio unavailable */ }
 }
 
 // ─── RECIPE VIEW ──────────────────────────────────────────────────────────────
+
+const STAT_LABELS = { "⏱": "Time", "🍽": "Serves", "💪": "Protein" };
 
 export function RecipeView({ t, onBack, recipe }) {
   const r = recipe || recipeData;
@@ -255,31 +236,25 @@ export function RecipeView({ t, onBack, recipe }) {
   // Scale a quantity string like "1 cup", "2 tbsp", "½", "3", "1 package" etc.
   const scaleAmount = (str) => {
     if (scale === 1) return str;
-    // Match leading number/fraction: e.g. "1½", "½", "2", "¼", "3–4"
     const fracMap = { "¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 0.333, "⅔": 0.667, "⅛": 0.125 };
-    let s = str;
-    let num = 0;
-    // Replace unicode fractions
-    const fracRegex = /[¼½¾⅓⅔⅛]/;
-    const match = s.match(/^(\d+)?\s*([¼½¾⅓⅔⅛])?(.*)$/);
+    const match = str.match(/^(\d+)?\s*([¼½¾⅓⅔⅛])?(.*)$/);
     if (match) {
       const whole = match[1] ? parseInt(match[1]) : 0;
       const frac = match[2] ? fracMap[match[2]] : 0;
       const rest = match[3] || "";
       if (whole > 0 || frac > 0) {
-        num = (whole + frac) * scale;
-        // Format nicely
+        const n = (whole + frac) * scale;
         let formatted;
-        if (Number.isInteger(num)) formatted = String(num);
-        else if (Math.abs(num - Math.round(num * 4) / 4) < 0.01) {
-          const rounded = Math.round(num * 4) / 4;
+        if (Number.isInteger(n)) formatted = String(n);
+        else if (Math.abs(n - Math.round(n * 4) / 4) < 0.01) {
+          const rounded = Math.round(n * 4) / 4;
           const w = Math.floor(rounded);
           const f = rounded - w;
           const fracOut = { 0.25: "¼", 0.5: "½", 0.75: "¾", 0.333: "⅓", 0.667: "⅔" }[Math.round(f * 12) / 12] || "";
           formatted = (w > 0 ? String(w) : "") + fracOut;
           if (!formatted) formatted = rounded.toFixed(1);
         } else {
-          formatted = (Math.round(num * 4) / 4).toFixed(1).replace(/\.0$/, "");
+          formatted = (Math.round(n * 4) / 4).toFixed(1).replace(/\.0$/, "");
         }
         return formatted + rest;
       }
@@ -304,13 +279,23 @@ export function RecipeView({ t, onBack, recipe }) {
     });
     return init;
   });
-  const intervalsRef = useRef({});
   const audioUnlockedRef = useRef(false);
 
   const unlockAudio = () => {
     if (audioUnlockedRef.current) return;
     unlockAudioCtx();
     audioUnlockedRef.current = true;
+  };
+
+  const [toast, setToast] = useState(null); // { title, stepNum }
+  const toastTimerRef = useRef(null);
+  const showToastRef = useRef(null);
+  showToastRef.current = (stepId) => {
+    const step = r.steps.find(s => s.id === stepId);
+    const stepNum = r.steps.indexOf(step);
+    setToast({ title: step.title, stepNum });
+    clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 5000);
   };
 
   // Tick all running timers
@@ -328,7 +313,7 @@ export function RecipeView({ t, onBack, recipe }) {
             next[id] = { ...ts, running: false, done: true, timeLeft: 0 };
             changed = true;
             playAlarm();
-            setTimeout(() => showToast(parseInt(id)), 0);
+            setTimeout(() => showToastRef.current(parseInt(id)), 0);
           }
         });
         return changed ? next : prev;
@@ -347,17 +332,6 @@ export function RecipeView({ t, onBack, recipe }) {
     });
   };
 
-  const [toast, setToast] = useState(null); // { title, stepNum }
-  const toastTimerRef = useRef(null);
-
-  const showToast = (stepId) => {
-    const step = r.steps.find(s => s.id === stepId);
-    const stepNum = r.steps.indexOf(step);
-    setToast({ title: step.title, stepNum });
-    clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 5000);
-  };
-
   const allExpanded = expandedSteps.size === r.steps.length;
   const toggleAll = () => {
     if (allExpanded) setExpandedSteps(new Set());
@@ -371,91 +345,61 @@ export function RecipeView({ t, onBack, recipe }) {
     });
   };
 
-  return (
-    <div style={{ minHeight: "100vh", background: t.bg, fontFamily: "'Lora', Georgia, serif", paddingBottom: "60px" }}>
+  const stepBtn = { width: 32, height: 32, borderRadius: 8, border: `1px solid ${t.lineStrong}`, background: t.card, color: t.ink, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 };
 
-      {/* Toast notification */}
+  return (
+    <Screen t={t}>
+      {/* Toast when a timer finishes */}
       {toast && (
-        <div style={{
-          position: "fixed", top: 20, left: "50%", transform: "translateX(-50%)",
-          zIndex: 999, animation: "toastIn 0.35s cubic-bezier(0.34,1.56,0.64,1)",
-          pointerEvents: "none",
-        }}>
-          <div style={{
-            background: t.successBg, border: `2px solid ${t.successBorder}`,
-            borderRadius: "16px", padding: "14px 20px",
-            display: "flex", alignItems: "center", gap: "12px",
-            boxShadow: "0 8px 32px rgba(0,0,0,0.2)",
-            minWidth: "260px", maxWidth: "90vw",
-          }}>
-            <div style={{ fontSize: "28px" }}>✅</div>
+        <div role="status" style={{ position: "fixed", top: "calc(env(safe-area-inset-top) + 12px)", left: "50%", transform: "translateX(-50%)", zIndex: 999, animation: "toastIn 0.25s ease-out", pointerEvents: "none", width: "min(92vw, 420px)" }}>
+          <div style={{ background: t.card, border: `1px solid ${t.green}`, borderRadius: RADIUS.card, padding: "12px 16px", display: "flex", alignItems: "center", gap: 12, boxShadow: t.sheetShadow.replace("-8px", "8px") }}>
+            <span style={{ width: 32, height: 32, borderRadius: "50%", background: t.green, color: t.mode === "dark" ? t.table : "#fff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <Icon name="check" size={20} stroke={2.6} />
+            </span>
             <div>
-              <div style={{ fontSize: "11px", fontWeight: 700, color: t.successText, textTransform: "uppercase", letterSpacing: "0.08em" }}>Step {toast.stepNum} Complete</div>
-              <div style={{ fontSize: "15px", fontWeight: 700, color: t.successText, fontFamily: "'Playfair Display', Georgia, serif" }}>{toast.title}</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: t.green }}>Step {toast.stepNum} timer done</div>
+              <div style={{ fontSize: 16, fontWeight: 650, color: t.ink }}>{toast.title}</div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Header */}
-      <div style={{ background: t.headerGrad, padding: "20px 24px 16px", textAlign: "center", position: "relative" }}>
-        <button onClick={onBack} style={{ position: "absolute", left: 16, top: 20, background: "rgba(255,255,255,0.15)", border: "none", borderRadius: "8px", color: "#fff", fontSize: "20px", cursor: "pointer", padding: "6px 12px" }}>←</button>
-        <div style={{ fontSize: "36px", marginBottom: "4px" }}>{r.emoji}</div>
-        <h1 style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "22px", fontWeight: 900, color: "#fff", margin: "0 0 4px", lineHeight: 1.2 }}>{r.title.split(" with")[0]}</h1>
-        <div style={{ color: "rgba(255,255,255,0.85)", fontSize: "13px", fontWeight: 600 }}>{r.subtitle}</div>
-        <div style={{ display: "flex", justifyContent: "center", gap: "8px", marginTop: "12px", flexWrap: "wrap", alignItems: "center" }}>
-          {r.stats.map(([icon, label]) => {
-            if (icon === "🍽") {
-              return (
-                <div key="servings" style={{ background: "rgba(255,255,255,0.2)", borderRadius: "20px", padding: "4px 6px 4px 12px", fontSize: "12px", color: "#fff", fontWeight: 600, display: "flex", alignItems: "center", gap: "6px" }}>
-                  🍽 {servings} serving{servings !== 1 ? "s" : ""}
-                  <button onClick={() => setServings(s => Math.max(1, s - 1))} style={{ background: "rgba(255,255,255,0.25)", border: "none", borderRadius: "50%", width: 22, height: 22, color: "#fff", fontSize: 14, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1 }}>−</button>
-                  <button onClick={() => setServings(s => Math.min(20, s + 1))} style={{ background: "rgba(255,255,255,0.25)", border: "none", borderRadius: "50%", width: 22, height: 22, color: "#fff", fontSize: 14, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1 }}>+</button>
-                </div>
-              );
-            }
-            return (
-              <div key={label} style={{ background: "rgba(255,255,255,0.2)", borderRadius: "20px", padding: "4px 12px", fontSize: "12px", color: "#fff", fontWeight: 600 }}>{icon} {label}</div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Active timers bar */}
+      <TopBar t={t} onBack={onBack} sticky={false} />
       <ActiveTimersBar timerStates={timerStates} steps={r.steps} onTimerAction={handleTimerAction} t={t} />
 
-      {/* Controls row */}
-      <div style={{ padding: "14px 16px 0", maxWidth: "600px", margin: "0 auto", position: "relative" }}>
-        <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
-          {/* Overview button */}
-          <button onClick={() => setShowOverview(v => !v)} style={{
-            flex: 1, padding: "10px 14px", borderRadius: "10px",
-            border: `1px solid ${showOverview ? t.accent : t.border}`,
-            background: showOverview ? t.accent : t.bgCard,
-            color: showOverview ? "#fff" : t.textBody,
-            fontFamily: "inherit", fontWeight: 600, fontSize: "13px", cursor: "pointer",
-          }}>
-            📋 Overview {showOverview ? "▲" : "▼"}
-          </button>
-          {/* Collapse/expand all */}
-          <button onClick={toggleAll} style={{
-            flex: 1, padding: "10px 14px", borderRadius: "10px",
-            border: `1px solid ${t.border}`, background: t.bgCard,
-            color: t.textBody, fontFamily: "inherit", fontWeight: 600, fontSize: "13px", cursor: "pointer",
-          }}>
-            {allExpanded ? "⊖ Collapse All" : "⊕ Expand All"}
-          </button>
+      <Content style={{ paddingTop: 12 }}>
+        <h1 style={{ ...display(40), margin: 0, color: t.ink }}>{r.title.split(" with")[0]}</h1>
+        <p style={{ margin: "8px 0 0", fontSize: 16, color: t.muted, lineHeight: 1.4 }}>{r.subtitle}</p>
+
+        {/* Facts: time / serves (scalable) / protein */}
+        <Group t={t} style={{ display: "flex", marginTop: 18 }}>
+          {r.stats.map(([icon, label], i) => (
+            <div key={icon} style={{ flex: icon === "🍽" ? 1.35 : 1, padding: "10px 12px 12px", borderLeft: i ? `1px solid ${t.line}` : "none", minWidth: 0 }}>
+              <div style={{ fontSize: 13, color: t.muted, marginBottom: 4 }}>{STAT_LABELS[icon] || ""}</div>
+              {icon === "🍽" ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <button type="button" className="press" aria-label="Fewer servings" onClick={() => setServings(s => Math.max(1, s - 1))} style={stepBtn}><Icon name="minus" size={16} /></button>
+                  <span style={{ ...display(26), minWidth: 18, textAlign: "center" }} aria-live="polite">{servings}</span>
+                  <button type="button" className="press" aria-label="More servings" onClick={() => setServings(s => Math.min(20, s + 1))} style={stepBtn}><Icon name="plus" size={16} /></button>
+                </div>
+              ) : (
+                <div style={{ ...display(26), whiteSpace: "nowrap" }}>
+                  {label.replace("~", "").replace(/ ?(min|g protein)$/, "")}
+                  <span style={{ fontFamily: "inherit", fontStretch: "100%", fontSize: 14, fontWeight: 500, color: t.muted, marginLeft: 3 }}>{icon === "⏱" ? "min" : "g"}</span>
+                </div>
+              )}
+            </div>
+          ))}
+        </Group>
+
+        <div style={{ display: "flex", gap: 8, margin: "16px 0 12px" }}>
+          <Button t={t} size="sm" icon="list" active={showOverview} onClick={() => setShowOverview(v => !v)} aria-expanded={showOverview}>Overview</Button>
+          <Button t={t} size="sm" icon={allExpanded ? "collapse" : "expand"} onClick={toggleAll}>{allExpanded ? "Collapse all" : "Expand all"}</Button>
         </div>
 
-        {/* Overview dropdown */}
-        {showOverview && (
-          <OverviewDropdown overview={r.overview} t={t} onClose={() => setShowOverview(false)} />
-        )}
-      </div>
+        {showOverview && <OverviewList overview={r.overview} t={t} />}
 
-      {/* Steps */}
-      <div style={{ padding: "0 16px", maxWidth: "600px", margin: "0 auto" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {r.steps.map((step, i) => (
             <StepCard
               key={step.id}
@@ -471,11 +415,8 @@ export function RecipeView({ t, onBack, recipe }) {
           ))}
         </div>
 
-        {/* Done banner */}
-        <div style={{ marginTop: "20px", background: t.successBg, border: `2px solid ${t.successBorder}`, borderRadius: "14px", padding: "16px 20px", textAlign: "center", color: t.successText, fontWeight: 700, fontSize: "16px" }}>
-          🎉 Enjoy your meal!
-        </div>
-      </div>
-    </div>
+        <p style={{ ...display(30), color: t.muted, margin: "32px 0 0", textAlign: "center" }}>Enjoy your meal.</p>
+      </Content>
+    </Screen>
   );
 }

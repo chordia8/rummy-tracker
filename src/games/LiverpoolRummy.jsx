@@ -1,4 +1,7 @@
 import { useState, useEffect } from "react";
+import { display } from "../theme";
+import { Screen, Content, Group, Button, SectionTitle, ConfirmSheet, RulesPanel } from "../ui";
+import { GameHeader, PlayerSetup, ScoreEntry, ScoreTable, Standings } from "./shared";
 
 // ─── RUMMY DATA ───────────────────────────────────────────────────────────────
 
@@ -46,7 +49,7 @@ export function LiverpoolRummy({ t, onBack }) {
   const [showRestart, setShowRestart] = useState(false);
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ phase, playerCount, names, scores, currentRound })); } catch {}
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ phase, playerCount, names, scores, currentRound })); } catch { /* storage full or private mode */ }
   }, [phase, playerCount, names, scores, currentRound]);
 
   const totalScore = (i) => scores[i]?.reduce((a, b) => a + b, 0) ?? 0;
@@ -74,176 +77,74 @@ export function LiverpoolRummy({ t, onBack }) {
   };
   const getRanking = () => [...names].slice(0, playerCount).map((name, i) => ({ name, total: totalScore(i) })).sort((a, b) => a.total - b.total);
   const contract = CONTRACTS[currentRound];
-
-  const btn = (label, onClick, style = {}) => (
-    <button onClick={onClick} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 6, color: t.textMuted, fontSize: 12, padding: "6px 14px", cursor: "pointer", fontFamily: "Georgia, serif", ...style }}>{label}</button>
-  );
+  const players = names.slice(0, playerCount);
+  const totals = players.map((_, i) => totalScore(i));
 
   return (
-    <div style={{ minHeight: "100vh", background: t.rummyBg, fontFamily: "Georgia, serif", color: t.text }}>
-      <div style={{ background: t.rummyHeader, borderBottom: `1px solid ${t.rummyCardBorder}`, padding: "20px 24px 16px", textAlign: "center", position: "sticky", top: 0, zIndex: 10 }}>
-        <button onClick={onBack} style={{ position: "absolute", left: 16, top: 20, background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "8px", color: t.rummyHeaderText, fontSize: "20px", cursor: "pointer", padding: "6px 12px" }}>←</button>
-        <div style={{ fontSize: 11, letterSpacing: 4, color: t.rummyMuted, textTransform: "uppercase", marginBottom: 4 }}>Card Game Tracker</div>
-        <div style={{ fontSize: 24, fontWeight: "bold", color: t.rummyHeaderText, letterSpacing: 1 }}>Liverpool Rummy</div>
-        {phase === "game" && <div style={{ fontSize: 13, color: t.rummyMuted, marginTop: 4 }}>Round {currentRound + 1} of {CONTRACTS.length}</div>}
-        {phase !== "setup" && (
-          <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 10 }}>
-            {btn("📖 Rules", () => setShowRules(!showRules), { color: t.rummyAccent, border: `1px solid ${t.rummyAccent}55` })}
-            {btn("🔄 Restart", () => setShowRestart(true), { color: t.rummyDanger, border: `1px solid ${t.rummyDanger}55` })}
-          </div>
-        )}
-      </div>
-
-      {showRules && (
-        <div style={{ background: t.bgAlt, borderBottom: `1px solid ${t.border}`, padding: "16px 24px" }}>
-          {RULES.map(r => (
-            <div key={r.title} style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 13, color: t.rummyAccent, fontWeight: "bold", marginBottom: 2 }}>{r.title}</div>
-              <div style={{ fontSize: 13, color: t.textBody, lineHeight: 1.5 }}>{r.text}</div>
-            </div>
-          ))}
-          {btn("Close ✕", () => setShowRules(false), { marginTop: 4, color: t.textMuted })}
-        </div>
-      )}
+    <Screen t={t}>
+      <GameHeader t={t} onBack={onBack} title="Liverpool Rummy"
+        subtitle={phase === "game" ? `Round ${currentRound + 1} of ${CONTRACTS.length}` : phase === "end" ? "Final results" : "New game"}
+        inGame={phase !== "setup"} showRules={showRules} onRules={() => setShowRules(!showRules)} onRestart={() => setShowRestart(true)} />
 
       {showRestart && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "24px" }}>
-          <div style={{ background: t.bgCard, border: `1px solid ${t.border}`, borderRadius: 14, padding: "28px 24px", maxWidth: 320, width: "100%", textAlign: "center" }}>
-            <div style={{ fontSize: 18, fontWeight: "bold", color: t.text, marginBottom: 8 }}>Restart Game?</div>
-            <div style={{ fontSize: 13, color: t.textBody, marginBottom: 20 }}>All scores will be cleared.</div>
-            <div style={{ display: "flex", gap: 10 }}>
-              {btn("Cancel", () => setShowRestart(false), { flex: 1, padding: "12px" })}
-              <button onClick={handleRestart} style={{ flex: 1, background: t.rummyDanger, border: "none", borderRadius: 8, color: "#fff", fontSize: 14, fontWeight: "bold", padding: "12px", cursor: "pointer", fontFamily: "Georgia, serif" }}>Restart</button>
-            </div>
-          </div>
-        </div>
+        <ConfirmSheet t={t} title="Restart game?" body="All scores will be cleared." confirmLabel="Restart"
+          onConfirm={handleRestart} onCancel={() => setShowRestart(false)} />
       )}
 
-      <div style={{ maxWidth: 540, margin: "0 auto", padding: "24px 16px" }}>
+      <Content>
+        {showRules && <RulesPanel t={t} rules={RULES} onClose={() => setShowRules(false)} />}
+
         {phase === "setup" && (
-          <div>
-            <div style={{ textAlign: "center", marginBottom: 28 }}>
-              <div style={{ fontSize: 11, letterSpacing: 4, color: t.rummyMuted, textTransform: "uppercase", marginBottom: 8 }}>New Game</div>
-              <div style={{ fontSize: 26, fontWeight: "bold", color: t.text }}>How many players?</div>
-            </div>
-            <div style={{ display: "flex", justifyContent: "center", gap: 8, marginBottom: 28 }}>
-              {[2, 3, 4, 5, 6, 7, 8].map(n => (
-                <button key={n} onClick={() => setPlayerCount(n)} style={{ width: 42, height: 42, borderRadius: "50%", border: `2px solid ${playerCount === n ? t.rummyAccent : t.border}`, background: playerCount === n ? t.rummyAccent : "transparent", color: playerCount === n ? "#0f1117" : t.text, fontSize: 16, fontWeight: "bold", cursor: "pointer", fontFamily: "Georgia, serif", transition: "all 0.2s" }}>{n}</button>
-              ))}
-            </div>
-            <div style={{ fontSize: 13, color: t.rummyMuted, letterSpacing: 2, textTransform: "uppercase", marginBottom: 14 }}>Player Names</div>
-            {Array.from({ length: playerCount }).map((_, i) => (
-              <input key={i} value={names[i] || ""} onChange={e => handleNameChange(i, e.target.value)} placeholder={DEFAULT_NAMES[i]} style={{ display: "block", width: "100%", boxSizing: "border-box", background: t.rummyInputBg, border: `1px solid ${t.border}`, borderRadius: 10, color: t.text, fontSize: 15, padding: "12px 14px", marginBottom: 8, outline: "none", fontFamily: "Georgia, serif" }} />
-            ))}
-            <button onClick={handleStart} style={{ width: "100%", marginTop: 16, background: `linear-gradient(135deg, ${t.rummyAccent}, ${t.rummyAccentLight})`, color: "#0f1117", border: "none", borderRadius: 12, padding: "16px", fontSize: 17, fontWeight: "bold", cursor: "pointer", fontFamily: "Georgia, serif" }}>Start Game →</button>
-          </div>
+          <PlayerSetup t={t} counts={[2, 3, 4, 5, 6, 7, 8]} playerCount={playerCount} setPlayerCount={setPlayerCount}
+            names={names} onNameChange={handleNameChange} placeholder={i => DEFAULT_NAMES[i]} onStart={handleStart} />
         )}
 
         {phase === "game" && (
-          <div>
-            {showContract && (
-              <div style={{ background: t.bgCard, border: `1px solid ${t.border}`, borderRadius: 14, padding: "20px 20px 16px", marginBottom: 20, textAlign: "center" }}>
-                <div style={{ fontSize: 11, letterSpacing: 4, color: t.rummyMuted, textTransform: "uppercase", marginBottom: 6 }}>Round {currentRound + 1}</div>
-                <div style={{ fontSize: 22, fontWeight: "bold", color: t.rummyAccent, marginBottom: 4 }}>{contract.name}</div>
-                <div style={{ fontSize: 15, color: t.text, marginBottom: 4 }}>{contract.desc}</div>
-                <div style={{ fontSize: 13, color: t.rummyMuted }}>Deal {contract.cards} cards</div>
-                {currentRound === 6 && <div style={{ fontSize: 12, color: t.rummyAccent, marginTop: 8, fontStyle: "italic" }}>★ Final round — no discard allowed</div>}
-                <div style={{ marginTop: 14 }}>{btn("Got it ✓", () => setShowContract(false))}</div>
-              </div>
+          <>
+            {showContract ? (
+              <Group t={t} style={{ padding: "16px 16px 12px" }}>
+                <div style={{ fontSize: 14, color: t.muted }}>Round {currentRound + 1} contract</div>
+                <div style={{ ...display(34), color: t.ink, margin: "6px 0 6px" }}>{contract.name}</div>
+                <div style={{ fontSize: 16, color: t.body }}>{contract.desc}</div>
+                <div style={{ fontSize: 14, color: t.muted, marginTop: 2 }}>Deal {contract.cards} cards</div>
+                {currentRound === 6 && <div style={{ fontSize: 14, color: t.red, fontWeight: 600, marginTop: 8 }}>Final round: no discard allowed</div>}
+                <Button t={t} size="sm" variant="quiet" icon="up" onClick={() => setShowContract(false)} style={{ marginTop: 8, marginLeft: -10, color: t.muted }}>Hide contract</Button>
+              </Group>
+            ) : (
+              <Button t={t} size="sm" icon="down" onClick={() => setShowContract(true)}>Show round {currentRound + 1} contract</Button>
             )}
-            {!showContract && (
-              <button onClick={() => setShowContract(true)} style={{ marginBottom: 16, background: "transparent", border: `1px solid ${t.border}`, borderRadius: 6, color: t.rummyAccent, fontSize: 12, padding: "6px 14px", cursor: "pointer", fontFamily: "Georgia, serif" }}>↑ Show Contract</button>
-            )}
-            <div style={{ fontSize: 13, color: t.rummyMuted, letterSpacing: 2, textTransform: "uppercase", marginBottom: 14 }}>Enter Scores</div>
-            {names.slice(0, playerCount).map((name, i) => (
-              <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10, background: t.bgCard, border: `1px solid ${t.border}`, borderRadius: 10, padding: "10px 14px" }}>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 15, color: t.text }}>{name}</div>
-                  <div style={{ fontSize: 12, color: t.rummyMuted }}>Total: {totalScore(i)}</div>
-                </div>
-                <input type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" value={inputs[i]} onChange={e => handleInputChange(i, e.target.value.replace(/\D/g, ""))} placeholder="pts" style={{ width: 72, background: t.rummyInputBg, border: `1px solid ${t.border}`, borderRadius: 6, color: t.text, fontSize: 16, padding: "8px 10px", outline: "none", textAlign: "center", fontFamily: "Georgia, serif" }} />
-              </div>
-            ))}
-            <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
-              {currentRound > 0 && (
-                <button onClick={handleBack} style={{ flex: 1, background: t.bgCard, border: `1px solid ${t.border}`, borderRadius: 10, padding: "15px", fontSize: 15, color: t.textBody, cursor: "pointer", fontFamily: "Georgia, serif" }}>← Back</button>
-              )}
-              <button onClick={handleSubmitRound} style={{ flex: 3, background: `linear-gradient(135deg, ${t.rummyAccent}, ${t.rummyAccentLight})`, color: "#0f1117", border: "none", borderRadius: 10, padding: "15px", fontSize: 16, fontWeight: "bold", cursor: "pointer", fontFamily: "Georgia, serif" }}>
-                {currentRound + 1 < CONTRACTS.length ? "Submit & Next Round →" : "Submit Final Round"}
-              </button>
+
+            <SectionTitle t={t} right="Points left in hand">Scores</SectionTitle>
+            <ScoreEntry t={t} names={players} totals={totals} inputs={inputs} onInput={handleInputChange} />
+            <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+              {currentRound > 0 && <Button t={t} icon="back" onClick={handleBack} style={{ flex: 1 }}>Back</Button>}
+              <Button t={t} variant="primary" onClick={handleSubmitRound} style={{ flex: 2.4 }}>
+                {currentRound + 1 < CONTRACTS.length ? "Next round" : "Finish game"}
+              </Button>
             </div>
+
             {scores[0]?.length > 0 && (
-              <div style={{ marginTop: 32 }}>
-                <div style={{ fontSize: 13, color: t.rummyMuted, letterSpacing: 2, textTransform: "uppercase", marginBottom: 14 }}>Scoreboard</div>
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                    <thead>
-                      <tr>
-                        <th style={{ textAlign: "left", color: t.rummyMuted, padding: "6px 8px", borderBottom: `1px solid ${t.border}` }}>Player</th>
-                        {scores[0].map((_, r) => <th key={r} style={{ color: t.rummyMuted, padding: "6px 8px", borderBottom: `1px solid ${t.border}`, textAlign: "center" }}>R{r + 1}</th>)}
-                        <th style={{ color: t.rummyAccent, padding: "6px 8px", borderBottom: `1px solid ${t.border}`, textAlign: "center" }}>Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {names.slice(0, playerCount).map((name, i) => (
-                        <tr key={i}>
-                          <td style={{ padding: "8px 8px", color: t.text, borderBottom: `1px solid ${t.bgAlt}` }}>{name}</td>
-                          {scores[i].map((s, r) => <td key={r} style={{ padding: "8px 8px", color: t.textBody, textAlign: "center", borderBottom: `1px solid ${t.bgAlt}` }}>{s}</td>)}
-                          <td style={{ padding: "8px 8px", color: t.rummyAccent, fontWeight: "bold", textAlign: "center", borderBottom: `1px solid ${t.bgAlt}` }}>{totalScore(i)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <>
+                <SectionTitle t={t} right="Lowest wins">Scoreboard</SectionTitle>
+                <ScoreTable t={t} names={players} scores={scores} lowWins />
+              </>
             )}
-          </div>
+          </>
         )}
 
         {phase === "end" && (
-          <div>
-            <div style={{ textAlign: "center", marginBottom: 28 }}>
-              <div style={{ fontSize: 11, letterSpacing: 4, color: t.rummyMuted, textTransform: "uppercase", marginBottom: 8 }}>Game Over</div>
-              <div style={{ fontSize: 28, fontWeight: "bold", color: t.text }}>Final Results</div>
-              <div style={{ fontSize: 13, color: t.rummyMuted, marginTop: 4 }}>Lowest score wins</div>
+          <>
+            <SectionTitle t={t} right="Lowest score wins" style={{ marginTop: 8 }}>Final results</SectionTitle>
+            <Standings t={t} ranking={getRanking()} />
+            <SectionTitle t={t}>Every round</SectionTitle>
+            <ScoreTable t={t} names={players} scores={scores} lowWins rounds={CONTRACTS.length} />
+            <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
+              <Button t={t} icon="back" onClick={handleBack} style={{ flex: 1 }}>Back</Button>
+              <Button t={t} variant="primary" onClick={handleRestart} style={{ flex: 2.4 }}>Play again</Button>
             </div>
-            {getRanking().map((p, rank) => (
-              <div key={p.name} style={{ display: "flex", alignItems: "center", gap: 14, background: rank === 0 ? t.bgCard : t.bgAlt, border: `1px solid ${rank === 0 ? t.rummyAccent + "88" : t.border}`, borderRadius: 12, padding: "14px 18px", marginBottom: 10 }}>
-                <div style={{ fontSize: rank === 0 ? 22 : 18, width: 36, textAlign: "center", color: rank === 0 ? t.rummyAccent : t.rummyMuted }}>{rank === 0 ? "🏆" : `#${rank + 1}`}</div>
-                <div style={{ flex: 1 }}><div style={{ fontSize: 17, color: rank === 0 ? t.text : t.textBody, fontWeight: rank === 0 ? "bold" : "normal" }}>{p.name}</div></div>
-                <div style={{ fontSize: 20, color: rank === 0 ? t.rummyAccent : t.rummyMuted, fontWeight: "bold" }}>{p.total}</div>
-              </div>
-            ))}
-            <div style={{ marginTop: 28 }}>
-              <div style={{ fontSize: 13, color: t.rummyMuted, letterSpacing: 2, textTransform: "uppercase", marginBottom: 14 }}>Full Scoreboard</div>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                  <thead>
-                    <tr>
-                      <th style={{ textAlign: "left", color: t.rummyMuted, padding: "6px 8px", borderBottom: `1px solid ${t.border}` }}>Player</th>
-                      {CONTRACTS.map((_, r) => <th key={r} style={{ color: t.rummyMuted, padding: "6px 8px", borderBottom: `1px solid ${t.border}`, textAlign: "center" }}>R{r + 1}</th>)}
-                      <th style={{ color: t.rummyAccent, padding: "6px 8px", borderBottom: `1px solid ${t.border}`, textAlign: "center" }}>Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {names.slice(0, playerCount).map((name, i) => (
-                      <tr key={i}>
-                        <td style={{ padding: "8px 8px", color: t.text, borderBottom: `1px solid ${t.bgAlt}` }}>{name}</td>
-                        {scores[i].map((s, r) => <td key={r} style={{ padding: "8px 8px", color: t.textBody, textAlign: "center", borderBottom: `1px solid ${t.bgAlt}` }}>{s}</td>)}
-                        <td style={{ padding: "8px 8px", color: t.rummyAccent, fontWeight: "bold", textAlign: "center", borderBottom: `1px solid ${t.bgAlt}` }}>{totalScore(i)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 10, marginTop: 24 }}>
-              <button onClick={handleBack} style={{ flex: 1, background: t.bgCard, border: `1px solid ${t.border}`, borderRadius: 10, padding: "15px", fontSize: 15, color: t.textBody, cursor: "pointer", fontFamily: "Georgia, serif" }}>← Back</button>
-              <button onClick={handleRestart} style={{ flex: 3, background: `linear-gradient(135deg, ${t.rummyAccent}, ${t.rummyAccentLight})`, color: "#0f1117", border: "none", borderRadius: 10, padding: "15px", fontSize: 16, fontWeight: "bold", cursor: "pointer", fontFamily: "Georgia, serif" }}>Play Again</button>
-            </div>
-          </div>
+          </>
         )}
-      </div>
-    </div>
+      </Content>
+    </Screen>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Screen, Content, TopBar, Group, Button, Icon } from "../ui";
 
 // ─── CANASTA RULES ────────────────────────────────────────────────────────────
 
@@ -24,33 +25,30 @@ export function CanastaRules({ t, onBack }) {
   const toggle = (i) => setExpanded(prev => { const s = new Set(prev); s.has(i) ? s.delete(i) : s.add(i); return s; });
   const toggleAll = () => setExpanded(allExpanded ? new Set() : new Set(CANASTA_RULES.map((_, i) => i)));
   return (
-    <div style={{ minHeight: "100vh", background: t.bg, fontFamily: "'Lora', Georgia, serif" }}>
-      <div style={{ background: `linear-gradient(135deg, #1a3a2a, #2d6a4f)`, padding: "20px 24px 28px", textAlign: "center", position: "relative" }}>
-        <button onClick={onBack} style={{ position: "absolute", left: 16, top: 20, background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "8px", color: "#fff", fontSize: "20px", cursor: "pointer", padding: "6px 12px" }}>←</button>
-        <div style={{ fontSize: "36px", marginBottom: "8px" }}>🃏</div>
-        <h1 style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "26px", fontWeight: 900, color: "#fff", margin: "0 0 4px" }}>Canasta</h1>
-        <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "13px" }}>Standard rules reference</div>
-      </div>
-      <div style={{ padding: "24px 20px", maxWidth: "540px", margin: "0 auto" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <div style={{ fontSize: 11, letterSpacing: 4, color: t.textMuted, textTransform: "uppercase" }}>Rules</div>
-          <button onClick={toggleAll} style={{ background: t.bgCard, border: `1px solid ${t.border}`, borderRadius: 8, color: t.textMuted, fontSize: 12, padding: "6px 14px", cursor: "pointer", fontFamily: "Georgia, serif" }}>
-            {allExpanded ? "⊖ Collapse All" : "⊕ Expand All"}
-          </button>
+    <Screen t={t}>
+      <TopBar t={t} onBack={onBack} title="Canasta" subtitle="Standard rules, 4 players in 2 teams" />
+      <Content>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+          <Button t={t} size="sm" icon={allExpanded ? "collapse" : "expand"} onClick={toggleAll}>{allExpanded ? "Collapse all" : "Expand all"}</Button>
         </div>
-        {CANASTA_RULES.map((rule, i) => (
-          <div key={i} onClick={() => toggle(i)} style={{ background: expanded.has(i) ? t.bgCard : t.bgAlt, border: `2px solid ${expanded.has(i) ? "#2d6a4f" : t.border}`, borderRadius: 14, padding: "16px 20px", marginBottom: 10, cursor: "pointer", transition: "all 0.2s", boxShadow: expanded.has(i) ? t.cardShadow : "none" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <div style={{ minWidth: 28, height: 28, borderRadius: "50%", background: expanded.has(i) ? "#2d6a4f" : t.border, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 800, flexShrink: 0 }}>{i + 1}</div>
-              <div style={{ flex: 1, fontFamily: "'Playfair Display', Georgia, serif", fontSize: 16, fontWeight: 700, color: t.text }}>{rule.title}</div>
-              <div style={{ fontSize: 18, color: t.textMuted, transition: "transform 0.2s", transform: expanded.has(i) ? "rotate(90deg)" : "rotate(0deg)" }}>›</div>
-            </div>
-            {expanded.has(i) && (
-              <div style={{ marginTop: 12, fontSize: 14, color: t.textBody, lineHeight: 1.65, animation: "fadeIn 0.2s ease" }}>{rule.text}</div>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
+        <Group t={t}>
+          {CANASTA_RULES.map((rule, i) => {
+            const open = expanded.has(i);
+            return (
+              <div key={i} className="row">
+                <button type="button" onClick={() => toggle(i)} aria-expanded={open} style={{
+                  display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 52, padding: "12px 14px 12px 16px",
+                  background: "none", border: "none", cursor: "pointer", textAlign: "left", color: t.ink,
+                }}>
+                  <span style={{ flex: 1, fontSize: 17, fontWeight: 650 }}>{rule.title}</span>
+                  <Icon name="down" size={20} style={{ color: t.muted, transition: "transform 160ms", transform: open ? "rotate(180deg)" : "none" }} />
+                </button>
+                {open && <p style={{ margin: 0, padding: "0 16px 14px", fontSize: 16, color: t.body, lineHeight: 1.55 }}>{rule.text}</p>}
+              </div>
+            );
+          })}
+        </Group>
+      </Content>
+    </Screen>
   );
 }

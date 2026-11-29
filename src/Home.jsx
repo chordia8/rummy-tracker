@@ -1,48 +1,73 @@
-// ─── HOME SCREEN ──────────────────────────────────────────────────────────────
+import { display } from "./theme";
+import { Screen, Content, Group, Row, SectionTitle, MiniCard, Icon, ThemeToggle } from "./ui";
+import { RECIPES } from "./recipes/data";
+import { gameStatus } from "./games/status";
+
+// ─── HOME ─────────────────────────────────────────────────────────────────────
+// The one index: every game and recipe is a tap away. Each row leads with a
+// mini playing card (game initial + suit, or a recipe's minutes).
+
+const GAMES = [
+  { id: "judgement", name: "Judgement", index: "J", suit: "spade", about: "Bid your tricks exactly, 2–15 players" },
+  { id: "rummy", name: "Liverpool Rummy", index: "L", suit: "heart", about: "Seven contracts, 2–8 players" },
+  { id: "cabo", name: "Cabo", index: "C", suit: "club", about: "Lowest hand wins, 2–8 players" },
+  { id: "canasta", name: "Canasta", index: "C", suit: "diamond", about: "Rules for 4 players in 2 teams" },
+];
+
+const RECIPE_ORDER = [
+  ["gnocchi", "Crispy Gnocchi"],
+  ["tempeh-bowl", "Tempeh Grain Bowl"],
+  ["panini", "Veggie Amul Panini"],
+  ["enchiladas", "Bean & Cheese Enchiladas"],
+];
+
+const stat = (r, icon) => r.stats.find(([i]) => i === icon)?.[1] || "";
+const minutes = r => (stat(r, "⏱").match(/\d+/) || [""])[0];
 
 export function HomeScreen({ t, onNavigate }) {
   return (
-    <div style={{ minHeight: "100vh", background: t.bg, fontFamily: "'Lora', Georgia, serif", display: "flex", flexDirection: "column" }}>
-      <div style={{ background: t.headerGrad, padding: "56px 24px 48px", textAlign: "center" }}>
-        <div style={{ fontSize: 14, letterSpacing: 5, color: "rgba(255,255,255,0.7)", textTransform: "uppercase", marginBottom: 10 }}>Welcome</div>
-        <h1 style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "36px", fontWeight: 900, color: "#fff", margin: "0 0 10px", textShadow: "0 2px 12px rgba(0,0,0,0.2)" }}>Aadesh's App</h1>
-        <p style={{ color: "rgba(255,255,255,0.75)", fontSize: "15px", margin: 0 }}>Recipes & Games, all in one place</p>
-      </div>
-      <div style={{ flex: 1, padding: "32px 20px", maxWidth: "540px", margin: "0 auto", width: "100%", boxSizing: "border-box" }}>
-        <div style={{ fontSize: 11, letterSpacing: 4, color: t.textMuted, textTransform: "uppercase", marginBottom: 20 }}>What are we doing?</div>
-        <div onClick={() => onNavigate("recipes")} style={{ background: t.bgCard, border: `2px solid ${t.border}`, borderRadius: "20px", padding: "28px 24px", marginBottom: "16px", cursor: "pointer", transition: "all 0.2s", boxShadow: t.cardShadow }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
-            <div style={{ width: 64, height: 64, borderRadius: "16px", background: t.headerGrad, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "30px", flexShrink: 0 }}>🍳</div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 700, color: t.text, marginBottom: "4px" }}>Recipes</div>
-              <div style={{ fontSize: "13px", color: t.textMuted, lineHeight: 1.4 }}>Step-by-step cooking with timers</div>
-              <div style={{ marginTop: "10px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "11px", background: t.bgAlt, border: `1px solid ${t.border}`, borderRadius: "20px", padding: "3px 10px", color: t.textBody }}>🥔 Gnocchi</span>
-                <span style={{ fontSize: "11px", background: t.bgAlt, border: `1px solid ${t.border}`, borderRadius: "20px", padding: "3px 10px", color: t.textBody }}>🥗 Tempeh Bowl</span>
-                <span style={{ fontSize: "11px", background: t.bgAlt, border: `1px solid ${t.border}`, borderRadius: "20px", padding: "3px 10px", color: t.textBody }}>🥪 Panini</span>
-                <span style={{ fontSize: "11px", background: t.bgAlt, border: `1px solid ${t.border}`, borderRadius: "20px", padding: "3px 10px", color: t.textBody }}>🌯 Enchiladas</span>
-              </div>
-            </div>
-            <div style={{ fontSize: "22px", color: t.textMuted }}>›</div>
-          </div>
-        </div>
-        <div onClick={() => onNavigate("games")} style={{ background: t.bgCard, border: `2px solid ${t.border}`, borderRadius: "20px", padding: "28px 24px", cursor: "pointer", transition: "all 0.2s", boxShadow: t.cardShadow }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
-            <div style={{ width: 64, height: 64, borderRadius: "16px", background: `linear-gradient(135deg, #3d2b1a, #6b4c2a)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "30px", flexShrink: 0 }}>🃏</div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: "20px", fontWeight: 700, color: t.text, marginBottom: "4px" }}>Games</div>
-              <div style={{ fontSize: "13px", color: t.textMuted, lineHeight: 1.4 }}>Score trackers for game night</div>
-              <div style={{ marginTop: "10px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "11px", background: t.bgAlt, border: `1px solid ${t.border}`, borderRadius: "20px", padding: "3px 10px", color: t.textBody }}>🂡 Liverpool Rummy</span>
-                <span style={{ fontSize: "11px", background: t.bgAlt, border: `1px solid ${t.border}`, borderRadius: "20px", padding: "3px 10px", color: t.textBody }}>🃟 Cabo</span>
-                <span style={{ fontSize: "11px", background: t.bgAlt, border: `1px solid ${t.border}`, borderRadius: "20px", padding: "3px 10px", color: t.textBody }}>🃏 Canasta</span>
-                <span style={{ fontSize: "11px", background: t.bgAlt, border: `1px solid ${t.border}`, borderRadius: "20px", padding: "3px 10px", color: t.textBody }}>🎴 Judgement</span>
-              </div>
-            </div>
-            <div style={{ fontSize: "22px", color: t.textMuted }}>›</div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <Screen t={t}>
+      <header style={{ maxWidth: 560, margin: "0 auto", padding: "calc(env(safe-area-inset-top) + 20px) 16px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+        <h1 style={{ ...display(46), margin: "6px 0 0", color: t.ink }}>Aadesh's App</h1>
+        <div style={{ marginRight: -8 }}><ThemeToggle t={t} /></div>
+      </header>
+      <Content style={{ paddingTop: 0 }}>
+        <SectionTitle t={t}>Games</SectionTitle>
+        <Group t={t}>
+          {GAMES.map(g => {
+            const status = gameStatus(g.id);
+            return (
+              <Row key={g.id} onClick={() => onNavigate(`game-${g.id}`)} style={{ padding: "12px 12px 12px 14px", minHeight: 72 }}>
+                <MiniCard t={t} index={g.index} suit={g.suit} w={36} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 17, fontWeight: 650, color: t.ink }}>{g.name}</div>
+                  <div style={{ fontSize: 14, color: status ? t.blue : t.muted, marginTop: 2, fontWeight: status ? 600 : 400 }}>{status || g.about}</div>
+                </div>
+                <Icon name="chevron" size={18} style={{ color: t.muted }} />
+              </Row>
+            );
+          })}
+        </Group>
+
+        <SectionTitle t={t}>Recipes</SectionTitle>
+        <Group t={t}>
+          {RECIPE_ORDER.map(([id, name]) => {
+            const r = RECIPES[id];
+            return (
+              <Row key={id} onClick={() => onNavigate(`recipe-${id}`)} style={{ padding: "12px 12px 12px 14px", minHeight: 72 }}>
+                <MiniCard t={t} index={minutes(r)} sub="min" w={36} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 17, fontWeight: 650, color: t.ink }}>{name}</div>
+                  <div style={{ fontSize: 14, color: t.muted, marginTop: 2 }}>
+                    {stat(r, "🍽").replace("~", "")}, {stat(r, "💪").replace("~", "").replace("g protein", " g protein")}
+                  </div>
+                </div>
+                <Icon name="chevron" size={18} style={{ color: t.muted }} />
+              </Row>
+            );
+          })}
+        </Group>
+      </Content>
+    </Screen>
   );
 }
