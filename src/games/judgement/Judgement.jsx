@@ -94,6 +94,7 @@ export function Judgement({ t, onBack }) {
   const handleStart = () => {
     setState(s => ({
       ...s,
+      names: s.names.map((n, i) => n?.trim() || `Player ${i + 1}`), // blank = default name
       phase: "playing",
       scores: Array(s.playerCount).fill(null).map(() => []),
       currentRound: 0,
@@ -248,7 +249,7 @@ export function Judgement({ t, onBack }) {
               <Row key={i} style={{ padding: "8px 12px 8px 16px" }}>
                 <span style={{ ...display(20, 750), color: t.muted, width: 20, textAlign: "right" }}>{i + 1}</span>
                 <input type="search" autoComplete="off" autoCorrect="off" spellCheck={false} aria-label={`Player ${i + 1} name`}
-                  value={state.names[i]}
+                  value={state.names[i] && state.names[i] !== `Player ${i + 1}` ? state.names[i] : ""}
                   onChange={e => {
                     const names = [...state.names];
                     names[i] = e.target.value;

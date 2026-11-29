@@ -55,7 +55,7 @@ export function LiverpoolRummy({ t, onBack }) {
   const totalScore = (i) => scores[i]?.reduce((a, b) => a + b, 0) ?? 0;
   const handleNameChange = (i, val) => { const n = [...names]; n[i] = val; setNames(n); };
   const handleStart = () => {
-    setNames(DEFAULT_NAMES.slice(0, playerCount).map((n, i) => names[i] || n));
+    setNames(DEFAULT_NAMES.slice(0, playerCount).map((n, i) => names[i]?.trim() || n));
     setScores(Array(playerCount).fill(null).map(() => []));
     setPhase("game"); setShowContract(true);
   };

@@ -49,7 +49,7 @@ export function Cabo({ t, onBack }) {
   const totalScore = (i) => scores[i]?.reduce((a, b) => a + b, 0) ?? 0;
   const handleNameChange = (i, val) => { const n = [...names]; n[i] = val; setNames(n); };
   const handleStart = () => {
-    setNames(Array(8).fill("").map((_, i) => names[i] || `Player ${i + 1}`));
+    setNames(Array(8).fill("").map((_, i) => names[i]?.trim() || `Player ${i + 1}`));
     setScores(Array(playerCount).fill(null).map(() => []));
     setPhase("game");
   };

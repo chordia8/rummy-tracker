@@ -31,7 +31,7 @@ export function PlayerSetup({ t, counts, playerCount, setPlayerCount, names, onN
           <Row key={i} style={{ padding: "8px 12px 8px 16px", gap: 12 }}>
             <span style={{ ...display(20, 750), color: t.muted, width: 20, textAlign: "right" }}>{i + 1}</span>
             <input type="search" autoComplete="off" autoCorrect="off" spellCheck={false} aria-label={`Player ${i + 1} name`}
-              value={names[i] || ""} onChange={e => onNameChange(i, e.target.value)} placeholder={placeholder(i)}
+              value={names[i] && names[i] !== placeholder(i) ? names[i] : ""} onChange={e => onNameChange(i, e.target.value)} placeholder={placeholder(i)}
               style={{ ...inputStyle(t), background: "transparent", border: "1px solid transparent", padding: "0 4px" }} />
           </Row>
         ))}

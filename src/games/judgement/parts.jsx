@@ -62,7 +62,7 @@ export function JudgementNamesModal({ t, names, onSave, onClose }) {
           {draft.map((name, i) => (
             <div key={i} className="row" style={{ display: "flex", alignItems: "center", gap: 12, padding: "6px 12px 6px 16px" }}>
               <span style={{ ...display(20, 750), color: t.muted, width: 20, textAlign: "right", flexShrink: 0 }}>{i + 1}</span>
-              <input type="search" value={name} placeholder={`Player ${i + 1}`} autoComplete="off" autoCorrect="off" spellCheck={false} aria-label={`Player ${i + 1} name`}
+              <input type="search" value={name === `Player ${i + 1}` ? "" : name} placeholder={`Player ${i + 1}`} autoComplete="off" autoCorrect="off" spellCheck={false} aria-label={`Player ${i + 1} name`}
                 onChange={e => { const v = e.target.value; setDraft(d => d.map((x, j) => (j === i ? v : x))); }}
                 style={{ ...inputStyle(t), background: "transparent", border: "1px solid transparent", padding: "0 4px" }} />
             </div>
