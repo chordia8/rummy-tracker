@@ -74,7 +74,7 @@ export function ScoreTable({ t, names, scores, lowWins, rounds }) {
             <tr style={{ background: t.sunk, color: t.muted, fontSize: 13 }}>
               <th scope="col" style={{ ...cell, textAlign: "left", fontWeight: 600, paddingLeft: 16, position: "sticky", left: 0, background: t.sunk }}>Player</th>
               {Array.from({ length: cols }, (_, r) => <th key={r} scope="col" style={{ ...cell, fontWeight: 600 }}>R{r + 1}</th>)}
-              <th scope="col" style={{ ...cell, fontWeight: 650, color: t.ink, paddingRight: 16 }}>Total</th>
+              <th scope="col" style={{ ...cell, fontWeight: 650, color: t.ink, paddingRight: 16, paddingLeft: 12, position: "sticky", right: 0, boxShadow: `inset 1px 0 0 ${t.line}`, zIndex: 2, background: t.sunk }}>Total</th>
             </tr>
           </thead>
           <tbody>
@@ -82,7 +82,7 @@ export function ScoreTable({ t, names, scores, lowWins, rounds }) {
               <tr key={i} style={{ borderTop: `1px solid ${t.line}` }}>
                 <th scope="row" style={{ ...cell, textAlign: "left", fontWeight: 600, color: t.ink, paddingLeft: 16, position: "sticky", left: 0, background: t.card, maxWidth: 130, overflow: "hidden", textOverflow: "ellipsis" }}>{names[i]}</th>
                 {Array.from({ length: cols }, (_, r) => <td key={r} style={{ ...cell, color: t.body }}>{scores[i]?.[r] ?? ""}</td>)}
-                <td style={{ ...cell, ...display(20), color: t.ink, paddingRight: 16 }}>{totals[i]}</td>
+                <td style={{ ...cell, ...display(20), color: t.ink, paddingRight: 16, paddingLeft: 12, position: "sticky", right: 0, boxShadow: `inset 1px 0 0 ${t.line}`, zIndex: 1, background: t.card }}>{totals[i]}</td>
               </tr>
             ))}
           </tbody>

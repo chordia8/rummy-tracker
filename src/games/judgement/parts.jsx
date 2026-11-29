@@ -98,7 +98,7 @@ export function JudgementScoreboard({ t, names, scores: allScores, showBids = fa
             <tr style={{ background: t.sunk, color: t.muted, fontSize: 13 }}>
               <th scope="col" style={{ ...cell, textAlign: "left", fontWeight: 600, paddingLeft: 16, position: "sticky", left: 0, zIndex: 2, background: t.sunk, minWidth: 110 }}>Player</th>
               {allScores[0].map((_, ri) => <th key={ri} scope="col" style={{ ...cell, fontWeight: 600 }}>R{ri + 1}</th>)}
-              <th scope="col" style={{ ...cell, fontWeight: 650, color: t.ink, paddingRight: 16 }}>Total</th>
+              <th scope="col" style={{ ...cell, fontWeight: 650, color: t.ink, paddingRight: 16, paddingLeft: 12, position: "sticky", right: 0, boxShadow: `inset 1px 0 0 ${t.line}`, zIndex: 2, background: t.sunk }}>Total</th>
             </tr>
           </thead>
           <tbody>
@@ -122,7 +122,7 @@ export function JudgementScoreboard({ t, names, scores: allScores, showBids = fa
                       {showBids ? `${judgementBidFromScore(sc)}${sc > 0 ? "✓" : "✗"}` : signed(sc)}
                     </td>
                   ))}
-                  <td style={{ ...cell, ...display(20), color: total < 0 ? t.red : t.ink, paddingRight: 16 }}>{signed(total)}</td>
+                  <td style={{ ...cell, ...display(20), color: total < 0 ? t.red : t.ink, paddingRight: 16, paddingLeft: 12, position: "sticky", right: 0, boxShadow: `inset 1px 0 0 ${t.line}`, zIndex: 1, background: t.card }}>{signed(total)}</td>
                 </tr>
               );
             })}
