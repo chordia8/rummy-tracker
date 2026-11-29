@@ -306,7 +306,6 @@ export function Judgement({ t, onBack }) {
         <Content>
           <WinnerLine t={t} ranking={ranked} />
           <Standings t={t} ranking={ranked} signedTotals />
-          <p style={{ fontSize: 14, color: t.muted, margin: "10px 2px 0", lineHeight: 1.45 }}>Saved to Past games on this phone. Share replay sends a link anyone can open.</p>
           {positionChart}
         </Content>
         {shareModal}

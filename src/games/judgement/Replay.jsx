@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
-import { encodeReplay, decodeReplay, savePastGame, loadPastGames, withTiedRanks, replayCodesIn, pastGameFromReplay, isHomeScreenApp } from "./logic";
+import { encodeReplay, decodeReplay, savePastGame, loadPastGames, withTiedRanks, replayCodesIn, pastGameFromReplay } from "./logic";
 import { JudgementScoreboard } from "./parts";
 import { JudgementPositionChart } from "./PositionChart";
-import { signed, inputStyle, RADIUS } from "../../theme";
+import { signed, inputStyle } from "../../theme";
 import { Screen, Content, TopBar, Button, Group, Row, SectionTitle, Segmented, ConfirmSheet, MiniCard, Icon, Sheet, SheetTitle } from "../../ui";
 import { Standings, WinnerLine } from "../shared";
 
@@ -67,12 +67,6 @@ export function JudgementReplay({ t, game, onBack, onDelete, onSave }) {
       </TopBar>
 
       <Content>
-        {onSave && !isHomeScreenApp() && (
-          <div style={{ display: "flex", gap: 10, padding: "10px 12px", marginBottom: 12, background: t.card, border: `1px solid ${t.line}`, borderRadius: RADIUS.input, color: t.body, fontSize: 15, lineHeight: 1.45 }}>
-            <Icon name="tip" size={18} style={{ color: t.muted, marginTop: 1 }} />
-            <span>Opened in Safari, so Save adds it to Safari only. To add it to the Home Screen app, copy this link, open the app, go to Judgement and tap <b>Add from link</b> under Past games.</span>
-          </div>
-        )}
         <WinnerLine t={t} ranking={ranked} />
         <Standings t={t} ranking={ranked} signedTotals />
 
@@ -159,7 +153,7 @@ function AddFromLinkSheet({ t, onClose, onAdded }) {
   };
   return (
     <Sheet t={t} onClose={onClose} label="Add games from replay links">
-      <SheetTitle t={t} sub="Paste a replay link, or several at once (a whole note works). Each game is added to Past games on this phone.">Add from link</SheetTitle>
+      <SheetTitle t={t}>Add from link</SheetTitle>
       <textarea value={text} onChange={e => { setText(e.target.value); setError(null); }} aria-label="Replay links"
         placeholder="Paste links here" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} rows={4}
         style={{ ...inputStyle(t), height: "auto", minHeight: 110, padding: "10px 12px", lineHeight: 1.4, resize: "vertical", wordBreak: "break-all" }} />
@@ -191,7 +185,7 @@ export function JudgementPastGames({ t, onOpen }) {
       {note && <div role="status" style={{ fontSize: 14, fontWeight: 600, color: t.green, margin: "-2px 2px 10px" }}>{note}</div>}
       {sorted.length === 0 ? (
         <Group t={t} style={{ padding: "14px 16px", fontSize: 15, color: t.muted, lineHeight: 1.45 }}>
-          Finished games are saved here. Have a replay link? Tap Add from link.
+          No past games yet.
         </Group>
       ) : (
         <Group t={t}>

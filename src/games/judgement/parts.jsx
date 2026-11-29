@@ -33,7 +33,7 @@ export function LiveShareModal({ t, id, status, onClose, onStop }) {
   }[status] || { color: t.muted, text: "" };
   return (
     <Sheet t={t} onClose={onClose} label="Live scores">
-      <SheetTitle t={t} sub="Send this link to the table. Anyone who opens it sees the scoreboard update after every round.">Live scores</SheetTitle>
+      <SheetTitle t={t}>Live scores</SheetTitle>
       <div style={{ background: t.sunk, border: `1px solid ${t.line}`, borderRadius: RADIUS.input, padding: "10px 12px", fontSize: 14, color: t.ink, wordBreak: "break-all", userSelect: "all", WebkitUserSelect: "all" }}>{link}</div>
       <div role="status" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 600, color: statusLine.color, margin: "10px 0 18px" }}>
         <Dot color={statusLine.color} />{statusLine.text}
@@ -56,7 +56,7 @@ export function JudgementNamesModal({ t, names, onSave, onClose }) {
   const [draft, setDraft] = useState(names);
   return (
     <Sheet t={t} onClose={() => {}} label="Edit names">
-      <SheetTitle t={t} sub="Scores and this round's bids stay as they are.">Edit names</SheetTitle>
+      <SheetTitle t={t}>Edit names</SheetTitle>
       <div style={{ overflowY: "auto", flex: 1, minHeight: 0, margin: "0 -20px", padding: "0 20px" }}>
         <Group t={t}>
           {draft.map((name, i) => (
