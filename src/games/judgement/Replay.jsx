@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
-import { encodeReplay, decodeReplay, savePastGame, loadPastGames, withTiedRanks, replayCodesIn, pastGameFromReplay, isHomeScreenApp } from "./logic";
+import { encodeReplay, decodeReplay, savePastGame, loadPastGames, withTiedRanks, replayCodesIn, pastGameFromReplay } from "./logic";
 import { JudgementScoreboard } from "./parts";
 import { JudgementPositionChart } from "./PositionChart";
-import { signed, inputStyle, RADIUS } from "../../theme";
+import { signed, inputStyle } from "../../theme";
 import { Screen, Content, TopBar, Button, Group, Row, SectionTitle, Segmented, ConfirmSheet, MiniCard, Icon, Sheet, SheetTitle } from "../../ui";
 import { Standings, WinnerLine } from "../shared";
 
@@ -67,12 +67,6 @@ export function JudgementReplay({ t, game, onBack, onDelete, onSave }) {
       </TopBar>
 
       <Content>
-        {onSave && !isHomeScreenApp() && (
-          <div style={{ display: "flex", gap: 10, padding: "10px 12px", marginBottom: 12, background: t.card, border: `1px solid ${t.line}`, borderRadius: RADIUS.input, color: t.body, fontSize: 15, lineHeight: 1.45 }}>
-            <Icon name="tip" size={18} style={{ color: t.muted, marginTop: 1 }} />
-            <span>Opened in Safari, so Save adds it to Safari only. To add it to the Home Screen app, copy this link, open the app, go to Judgement and tap <b>Add from link</b> under Past games.</span>
-          </div>
-        )}
         <WinnerLine t={t} ranking={ranked} />
         <Standings t={t} ranking={ranked} signedTotals />
 
