@@ -205,3 +205,24 @@ export const REPLAY_CODE_FROM_URL = (() => {
     return h.startsWith("#replay=") && h.length > 9 ? h.slice(8) : null;
   } catch { return null; }
 })();
+
+// Every replay code in a pasted blob of text (one link, or a whole note of
+// them), without repeats. Used to add games to Past games from inside the
+// Home Screen app, which iOS keeps separate from Safari.
+export function replayCodesIn(text) {
+  const codes = [...String(text || "").matchAll(/#replay=([zj][A-Za-z0-9_-]{8,})/g)].map(m => m[1]);
+  return [...new Set(codes)];
+}
+
+// A decoded replay as a Past games entry. Older links may carry no id, so one
+// is made from the game itself (same game → same id → no duplicates).
+export function pastGameFromReplay(game) {
+  return { ...game, id: game.id || `link-${game.t ?? ""}-${game.names.join("|")}` };
+}
+
+// True when running as a Home Screen web app rather than in a Safari tab.
+export function isHomeScreenApp() {
+  try {
+    return window.navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)").matches === true;
+  } catch { return false; }
+}
