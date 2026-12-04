@@ -246,9 +246,9 @@ RECIPES["enchiladas"] = {
 };
 
 RECIPES["tofu-scramble"] = {
-  title: "10-Minute Tofu Scramble",
+  title: "Tofu Scramble",
   emoji: "🍳",
-  subtitle: "with Bell Peppers. Fast, savory, no pressing needed",
+  subtitle: "with Bell Peppers. Fast and savory, no pressing needed",
   stats: [["⏱", "~10 min"], ["🍽", "2 servings"], ["💪", "~30g protein"]],
   overview: [
     { step: "Gather", summary: "Get the tofu, pepper, spices, milk and spinach out." },

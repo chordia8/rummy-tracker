@@ -15,7 +15,7 @@ const GAMES = [
 ];
 
 const RECIPE_ORDER = [
-  ["tofu-scramble", "10-Minute Tofu Scramble"],
+  ["tofu-scramble", "Tofu Scramble"],
   ["gnocchi", "Crispy Gnocchi"],
   ["tempeh-bowl", "Tempeh Grain Bowl"],
   ["panini", "Veggie Amul Panini"],
