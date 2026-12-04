@@ -244,3 +244,56 @@ RECIPES["enchiladas"] = {
     },
   ],
 };
+
+RECIPES["tofu-scramble"] = {
+  title: "10-Minute Tofu Scramble",
+  emoji: "🍳",
+  subtitle: "with Bell Peppers. Fast, savory, no pressing needed",
+  stats: [["⏱", "~10 min"], ["🍽", "2 servings"], ["💪", "~30g protein"]],
+  overview: [
+    { step: "Gather", summary: "Get the tofu, pepper, spices, milk and spinach out." },
+    { step: "Seasoning", summary: "Stir nutritional yeast, turmeric, garlic powder, salt and pepper into the milk." },
+    { step: "Peppers", summary: "Sear the diced pepper until charred at the edges, then garlic for 30 seconds." },
+    { step: "Tofu", summary: "Crumble the drained tofu into the pan by hand and cook off the moisture." },
+    { step: "Sauce & greens", summary: "Pour in the sauce, toss, and wilt the spinach." },
+  ],
+  steps: [
+    {
+      id: 0, title: "Gather everything", duration: null,
+      instruction: "Before you start, get all of this ready:",
+      gather: {
+        ingredients: [
+          "400 g firm or extra-firm tofu (1 block)",
+          "1 tbsp olive oil or butter",
+          "1 bell pepper, diced",
+          "1 garlic clove, minced (optional)",
+          "2 tbsp nutritional yeast",
+          "¼ tsp turmeric",
+          "¼ tsp garlic powder",
+          "½ tsp salt",
+          "¼ tsp black pepper",
+          "2 tbsp milk",
+          "1 cup spinach",
+        ],
+        equipment: ["Nonstick pan", "Spatula", "Small bowl (for the sauce)", "Towel (to pat the tofu dry)"],
+      },
+    },
+    {
+      id: 1, title: "Mix the seasoning", duration: null,
+      instruction: "Stir 2 tbsp nutritional yeast, ¼ tsp turmeric, ¼ tsp garlic powder, ½ tsp salt, and ¼ tsp black pepper into 2 tbsp milk to make a quick sauce.",
+    },
+    {
+      id: 2, title: "Sear the peppers", duration: 3 * 60,
+      instruction: "Heat 1 tbsp olive oil or butter in a nonstick pan over medium-high. Add the diced bell pepper and cook until slightly charred at the edges, then add the minced garlic (if using) for 30 seconds.",
+    },
+    {
+      id: 3, title: "Crumble in the tofu", duration: 4 * 60,
+      instruction: "Drain the tofu, pat it dry with a towel, and crumble it straight into the pan by hand into uneven chunks. Let it sit a minute, then stir so the moisture cooks off.",
+    },
+    {
+      id: 4, title: "Sauce and greens", duration: 60,
+      instruction: "Pour in the seasoning sauce, toss to coat, and add 1 cup spinach. Cook until the spinach wilts.",
+      tip: "Without black salt, nutritional yeast does most of the flavor work, so don't skimp on it. A pinch of cumin or chili flakes adds depth, and shredded cheese at the end makes it richer.",
+    },
+  ],
+};
