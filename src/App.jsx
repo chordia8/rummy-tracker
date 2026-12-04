@@ -10,13 +10,19 @@ import { CanastaRules } from "./games/CanastaRules";
 import { Judgement } from "./games/judgement/Judgement";
 import { JudgementLive } from "./games/judgement/Live";
 import { JudgementReplayLink } from "./games/judgement/Replay";
+import { useSwipeNav } from "./swipe";
 import { LIVE_ID_FROM_URL, REPLAY_CODE_FROM_URL } from "./games/judgement/logic";
 
 // ─── ROOT APP ─────────────────────────────────────────────────────────────────
 
 export default function App() {
   const [darkMode, setDarkMode] = useState(loadDarkMode);
-  const [screen, setScreen] = useState(LIVE_ID_FROM_URL ? "live" : REPLAY_CODE_FROM_URL ? "replay-link" : "home");
+  // Screen plus in-app history, so a swipe can go back and forward.
+  const [nav, setNav] = useState(() => ({ screen: LIVE_ID_FROM_URL ? "live" : REPLAY_CODE_FROM_URL ? "replay-link" : "home", back: [], fwd: [] }));
+  const { screen } = nav;
+  const setScreen = next => setNav(n => (next === n.screen ? n : { screen: next, back: [...n.back, n.screen], fwd: [] }));
+  const goBack = () => setNav(n => (n.back.length ? { screen: n.back.at(-1), back: n.back.slice(0, -1), fwd: [n.screen, ...n.fwd] } : n));
+  const goForward = () => setNav(n => (n.fwd.length ? { screen: n.fwd[0], back: [...n.back, n.screen], fwd: n.fwd.slice(1) } : n));
   const t = THEMES[darkMode ? "dark" : "light"];
 
   // Expose the theme to global CSS (dividers, focus ring, page background).
@@ -32,7 +38,11 @@ export default function App() {
   useEffect(() => { window.scrollTo(0, 0); }, [screen]);
 
   const toggle = () => setDarkMode(d => { saveDarkMode(!d); return !d; });
-  const home = () => setScreen("home");
+  // Back buttons step back through history when it leads home, else jump home.
+  const home = () => setNav(n => (n.back.at(-1) === "home"
+    ? { screen: "home", back: n.back.slice(0, -1), fwd: [n.screen, ...n.fwd] }
+    : { screen: "home", back: [...n.back, n.screen], fwd: [] }));
+  useSwipeNav(goBack, goForward);
   const recipeId = screen.startsWith("recipe-") ? screen.slice(7) : null;
 
   return (
@@ -46,7 +56,7 @@ export default function App() {
       {screen === "live" && <JudgementLive t={t} id={LIVE_ID_FROM_URL} />}
       {screen === "replay-link" && (
         <JudgementReplayLink t={t} code={REPLAY_CODE_FROM_URL}
-          onExit={() => { window.history.replaceState(null, "", "/"); document.title = "Aadesh's App"; setScreen("home"); }} />
+          onExit={() => { window.history.replaceState(null, "", "/"); document.title = "Aadesh's App"; setNav({ screen: "home", back: [], fwd: [] }); }} />
       )}
     </ThemeContext.Provider>
   );

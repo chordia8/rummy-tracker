@@ -145,7 +145,7 @@ export function JudgementPositionChart({ t, names, scores, totalRounds }) {
             </div>
 
             {/* Plot: drag (or hover with a mouse) to replay any round */}
-            <svg width={plotW} height={H} role="img" aria-label="Each player's position after every round"
+            <svg data-noswipe width={plotW} height={H} role="img" aria-label="Each player's position after every round"
               style={{ display: "block", touchAction: "pan-y", cursor: "crosshair", userSelect: "none", WebkitUserSelect: "none" }}
               onPointerDown={e => {
                 scrubBeforeDrag.current = scrub;
