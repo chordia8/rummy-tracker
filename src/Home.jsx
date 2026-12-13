@@ -15,6 +15,7 @@ const GAMES = [
 ];
 
 const RECIPE_ORDER = [
+  ["chana-pulao", "Instant Pot Chana Pulao"],
   ["tofu-scramble", "Tofu Scramble"],
   ["gnocchi", "Crispy Gnocchi"],
   ["tempeh-bowl", "Tempeh Grain Bowl"],
