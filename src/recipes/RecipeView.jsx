@@ -117,6 +117,18 @@ function GatherSection({ gather, t, scaleIngredient }) {
   );
 }
 
+function PrepSection({ prep, t }) {
+  return (
+    <Group t={t} style={{ padding: "12px 16px 8px", marginBottom: 10 }}>
+      <div style={{ fontSize: 17, fontWeight: 650, color: t.ink }}>Before you start</div>
+      <div style={{ fontSize: 14, color: t.muted, marginTop: 2 }}>Do these first so cooking runs without pauses.</div>
+      <div style={{ marginTop: 6 }}>
+        {prep.map((item, i) => <CheckItem key={i} label={item} t={t} />)}
+      </div>
+    </Group>
+  );
+}
+
 function StepCard({ step, index, expanded, onToggle, timerState, onTimerAction, t, scaleIngredient }) {
   const hasTimer = !!step.duration;
   const timerRunning = hasTimer && timerState?.running;
@@ -395,7 +407,13 @@ export function RecipeView({ t, onBack, recipe }) {
           <Button t={t} size="sm" icon={allExpanded ? "collapse" : "expand"} onClick={toggleAll}>{allExpanded ? "Collapse all" : "Expand all"}</Button>
         </div>
 
+        {r.cookedIn && (
+          <p style={{ margin: "0 0 12px", fontSize: 14, color: t.muted }}>Last time it took {r.cookedIn} min.</p>
+        )}
+
         {showOverview && <OverviewList overview={r.overview} t={t} />}
+
+        {r.prep && <PrepSection prep={r.prep} t={t} />}
 
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {r.steps.map((step, i) => (

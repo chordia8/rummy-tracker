@@ -6,6 +6,13 @@ export const RECIPES = {
     emoji: "🥗",
     subtitle: "with Roasted Veggies & Tahini Dressing",
     stats: [["⏱", "~50 min"], ["🍽", "2 servings"], ["💪", "~40g protein"]],
+  prep: [
+    "Preheat the oven to 400°F",
+    "Cube the sweet potato; chop the bell pepper, zucchini and onion; cut the broccoli into florets",
+    "Mince the garlic (3 cloves total)",
+    "Mix the tempeh marinade: soy sauce, olive oil, maple syrup, garlic, smoked paprika",
+    "Rinse the quinoa in a sieve",
+  ],
     overview: [
       { step: "Gather", summary: "Collect all ingredients and equipment before starting." },
       { step: "Steam", summary: "Steam tempeh 10 min to remove bitterness." },
@@ -83,6 +90,13 @@ export const recipeData = {
   emoji: "🥔",
   subtitle: "with Cottage Cheese Sauce, Chickpeas & Feta",
   stats: [["⏱", "~30 min"], ["🍽", "2 servings"], ["💪", "~35g protein"]],
+  prep: [
+    "Drain the chickpeas and pat them very dry",
+    "Mince the garlic",
+    "Halve the lemon",
+    "Measure the cottage cheese, peas and spinach",
+    "Crumble the feta",
+  ],
   overview: [
     { step: "Gather", summary: "Collect all ingredients and equipment before starting." },
     { step: "Sauce", summary: "Blend cottage cheese, garlic, lemon, salt, pepper, and water until smooth." },
@@ -131,6 +145,12 @@ RECIPES["panini"] = {
   emoji: "🥪",
   subtitle: "Crispy, buttery & melty with sautéed veggies",
   stats: [["⏱", "~20 min"], ["🍽", "1 serving"], ["💪", "~15g protein"]],
+  prep: [
+    "Slice the bell pepper, zucchini or mushrooms, and red onion",
+    "Mix the garlic butter: softened butter and a pinch of garlic powder",
+    "Set out the bread and cheese slices",
+    "Pick your spread (chutney, mustard or pesto)",
+  ],
   overview: [
     { step: "Gather", summary: "Get all ingredients and equipment ready." },
     { step: "Sauté veggies", summary: "Cook bell pepper, zucchini/mushrooms, and onion in olive oil until soft and caramelized." },
@@ -192,6 +212,13 @@ RECIPES["enchiladas"] = {
   emoji: "🌯",
   subtitle: "with Homemade Guacamole",
   stats: [["⏱", "~35 min"], ["🍽", "2–4 servings"], ["💪", "~20g protein"]],
+  prep: [
+    "Open the pinto beans and the frozen beans",
+    "Measure out the taco seasoning",
+    "Chop the tomato for the guacamole",
+    "Set out the tortillas and shredded cheese",
+    "Open the enchilada sauce jar",
+  ],
   overview: [
     { step: "Gather", summary: "Collect all ingredients and equipment before starting." },
     { step: "Beans", summary: "Cook pinto beans + frozen beans with taco seasoning, salt, pepper — mash down until thick like refried beans." },
@@ -250,6 +277,12 @@ RECIPES["tofu-scramble"] = {
   emoji: "🍳",
   subtitle: "with Bell Peppers. Fast and savory, no pressing needed",
   stats: [["⏱", "~10 min"], ["🍽", "2 servings"], ["💪", "~30g protein"]],
+  prep: [
+    "Drain the tofu and pat it dry with a towel",
+    "Dice the bell pepper and mince the garlic",
+    "Mix the seasoning: nutritional yeast, turmeric, garlic powder, salt and pepper, stirred into the milk",
+    "Measure out the spinach",
+  ],
   overview: [
     { step: "Gather", summary: "Get the tofu, pepper, spices, milk and spinach out." },
     { step: "Seasoning", summary: "Stir nutritional yeast, turmeric, garlic powder, salt and pepper into the milk." },
@@ -303,6 +336,15 @@ RECIPES["chana-pulao"] = {
   emoji: "🍚",
   subtitle: "No onion. One-pot spiced basmati and chickpeas, chickpea-forward",
   stats: [["⏱", "~45 min"], ["🍽", "4 servings"], ["💪", "~14g protein"]],
+  cookedIn: 23,
+  prep: [
+    "Rinse and soak the basmati (it needs 15 min)",
+    "Chop the tomato",
+    "Drain and rinse the garbanzo beans",
+    "Pre-mix the spice blend in one small bowl: dhana jeeru, garam masala, turmeric and red chili powder",
+    "Measure out the jeera, hing, garlic and salt",
+    "Halve the lemon",
+  ],
   overview: [
     { step: "Gather", summary: "Get the rice, chickpeas, spices, tomato and lemon out." },
     { step: "Rice", summary: "Rinse the basmati and soak it for 15 minutes, then drain." },
