@@ -297,3 +297,80 @@ RECIPES["tofu-scramble"] = {
     },
   ],
 };
+
+RECIPES["chana-pulao"] = {
+  title: "Instant Pot Chana Pulao",
+  emoji: "🍚",
+  subtitle: "No onion. One-pot spiced basmati and chickpeas, chickpea-forward",
+  stats: [["⏱", "~45 min"], ["🍽", "4 servings"], ["💪", "~14g protein"]],
+  overview: [
+    { step: "Gather", summary: "Get the rice, chickpeas, spices, tomato and lemon out." },
+    { step: "Rice", summary: "Rinse the basmati and soak it for 15 minutes, then drain." },
+    { step: "Tadka", summary: "Sauté jeera and hing in oil or ghee, then garlic, then the powdered spices." },
+    { step: "Tomato", summary: "Cook the chopped tomato down until jammy." },
+    { step: "Pressure cook", summary: "Add chickpeas, rice, water and salt, deglaze, then 6 minutes on High Pressure and a 10 minute natural release." },
+    { step: "Finish", summary: "Fluff with a fork, squeeze over lemon, and adjust salt." },
+  ],
+  steps: [
+    {
+      id: 0, title: "Gather everything", duration: null,
+      instruction: "Before you start, get all of this ready:",
+      gather: {
+        ingredients: [
+          "1 cup basmati rice",
+          "2 cans garbanzo beans, drained and rinsed",
+          "1 cup water",
+          "2 tablespoons oil or ghee",
+          "1 teaspoon jeera (cumin seeds)",
+          "0.25 teaspoons hing (asafoetida)",
+          "1.5 teaspoons jarred minced garlic",
+          "1 teaspoon dhana jeeru",
+          "1.5 teaspoons garam masala",
+          "0.5 teaspoons turmeric",
+          "0.5 teaspoons red chili powder",
+          "1 tomato, chopped",
+          "1.5 teaspoons salt",
+          "0.5 lemon, juiced",
+        ],
+        equipment: ["Instant Pot", "Fine strainer or bowl (for the rice)", "Fork"],
+      },
+    },
+    {
+      id: 1, title: "Rinse and soak rice", duration: 15 * 60,
+      instruction: "Rinse 1 cup basmati rice until the water runs mostly clear, then soak in fresh water while you prep. Drain well before cooking.",
+    },
+    {
+      id: 2, title: "Tadka", duration: 45,
+      instruction: "Set the Instant Pot to Sauté (high). Heat 2 tablespoons oil or ghee, add 1 teaspoon jeera (cumin seeds) and let them sizzle and darken slightly. Add 0.25 teaspoons hing (asafoetida) for a few seconds.",
+    },
+    {
+      id: 3, title: "Garlic", duration: 30,
+      instruction: "Add 1.5 teaspoons jarred minced garlic and stir until fragrant and lightly golden.",
+    },
+    {
+      id: 4, title: "Masala", duration: 15,
+      instruction: "Add 1 teaspoon dhana jeeru, 1.5 teaspoons garam masala, 0.5 teaspoons turmeric and 0.5 teaspoons red chili powder. Stir about 15 seconds; powders burn fast.",
+    },
+    {
+      id: 5, title: "Cook down tomato", duration: 4 * 60,
+      instruction: "Immediately add 1 tomato, chopped and cook until it breaks down and turns jammy.",
+    },
+    {
+      id: 6, title: "Add everything and deglaze", duration: null,
+      instruction: "Add 2 cans garbanzo beans, drained and rinsed, the drained rice, 1 cup water and 1.5 teaspoons salt. Scrape the bottom well so nothing is stuck (prevents the burn warning). Smooth the rice under the liquid; don't stir after this.",
+    },
+    {
+      id: 7, title: "Pressure cook", duration: 6 * 60,
+      instruction: "Seal and cook on High Pressure.",
+    },
+    {
+      id: 8, title: "Natural release", duration: 10 * 60,
+      instruction: "Let pressure release naturally, then vent any remaining steam.",
+    },
+    {
+      id: 9, title: "Finish", duration: null,
+      instruction: "Fluff gently with a fork and squeeze over 0.5 lemon, juiced. Taste and adjust salt.",
+      tip: "Macros per serving (1/4 of pot): ~420 kcal | 14 g protein | 70 g carbs | 10 g fat | ~11 g fiber. Add 1 cup plain Greek yogurt on the side for +~22 g protein.",
+    },
+  ],
+};
