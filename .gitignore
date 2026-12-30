@@ -24,3 +24,5 @@ dist-ssr
 *.sw?
 relay/node_modules
 relay/.wrangler
+relay/node_modules
+.wrangler

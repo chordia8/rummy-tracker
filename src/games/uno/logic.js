@@ -9,7 +9,7 @@
 
 export const UNO_RELAY = "https://ntfy.sh";
 // Our own relay (Cloudflare Worker, see /relay). Empty = use the public ntfy.sh relay.
-export const UNO_WS = "";
+export const UNO_WS = "wss://uno-clock-relay.chordia8.workers.dev";
 export const UNO_ID_PATTERN = /^uno[a-z0-9]{12,32}$/;
 export const UNO_STORAGE_KEY = "uno-clock-state";
 export const UNO_MAX_PLAYERS = 10;
