@@ -52,6 +52,9 @@ function useUnoTable(id, hostState) {
   const past = useRef([]);
   const wsRef = useRef(null);
   const [canUndo, setCanUndo] = useState(false);
+  const [presence, setPresence] = useState(null); // [[cid, seat], ...] connected right now, from the relay; null = unknown
+  const [seen, setSeen] = useState([]); // seats a phone has been seen on, so a dropped phone reads Offline, not open
+  const seatRef = useRef(-1);
   const [conn, setConn] = useState("connecting"); // connecting | live | lost
   const [sync, setSync] = useState("ok"); // ok | error
   const [problem, setProblem] = useState("");
@@ -134,13 +137,18 @@ function useUnoTable(id, hostState) {
       ws = wsRef.current = sock;
       sock.onopen = () => {
         net.current.sseOpen = true; failures = 0; lastHeard = Date.now();
+        sock.send(JSON.stringify({ t: "who", cid: by.current, seat: seatRef.current }));
         const mine = stateRef.current;
         if (mine && mine.by === by.current) sock.send(JSON.stringify(mine)); // in case the last tap never arrived
       };
       sock.onmessage = e => {
         lastHeard = Date.now();
         if (e.data === "pong") return;
-        try { apply(JSON.parse(e.data)); } catch { /* not a table state */ }
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg?.t === "presence") { if (Array.isArray(msg.on)) { setPresence(msg.on); setSeen(prev => { const add = msg.on.map(p => p[1]).filter(sd => sd >= 0 && !prev.includes(sd)); return add.length ? [...prev, ...add] : prev; }); } return; }
+          apply(msg);
+        } catch { /* not a table state */ }
       };
       sock.onclose = () => {
         if (sock !== ws) return;
@@ -235,6 +243,12 @@ function useUnoTable(id, hostState) {
     if (apply(next)) { past.current.pop(); setCanUndo(past.current.length > 0); post(next); }
   }, [apply, post]);
 
+  // Tell the relay which seat this phone is on, so everyone can see who is connected.
+  const setSeat = useCallback(seat => {
+    seatRef.current = seat;
+    if (wsRef.current?.readyState === 1) wsRef.current.send(JSON.stringify({ t: "who", cid, seat }));
+  }, [cid]);
+
   // Host ends the table: publish the final state and wait (briefly) until it is out.
   const endTable = useCallback(async () => {
     const s = stateRef.current;
@@ -244,7 +258,7 @@ function useUnoTable(id, hostState) {
     await Promise.race([post(next), new Promise(r => setTimeout(r, 6000))]);
   }, [apply, post]);
 
-  return { state, turnAt, conn, sync, problem, canUndo, act, undo, cid, lobbySet, endTable };
+  return { state, turnAt, conn, sync, problem, canUndo, act, undo, cid, lobbySet, endTable, presence, seen, setSeat };
 }
 
 // ── Screen ──
@@ -354,11 +368,12 @@ function UnoSetup({ t, onBack, onStart, host }) {
 }
 
 function UnoTable({ t, id, hostState, onBack, onLeave }) {
-  const { state, turnAt, conn, sync, problem, canUndo, act, undo, cid, lobbySet, endTable } = useUnoTable(id, hostState);
+  const { state, turnAt, conn, sync, problem, canUndo, act, undo, cid, lobbySet, endTable, presence, seen: seenSeats, setSeat } = useUnoTable(id, hostState);
   // `meOverride`: undefined = follow the seat claimed in the lobby, null = not picked, number = picked in game.
   const [meOverride, setMeOverride] = useState(() => { const m = loadUnoSaved()?.me; return m === -1 ? null : Number.isInteger(m) ? m : undefined; });
   const lobbySeat = state ? lobbySeats(state).seatOf[cid] : undefined;
   const me = meOverride !== undefined ? meOverride : (lobbySeat ?? null);
+  useEffect(() => { setSeat(me ?? -1); }, [me, setSeat]);
   const [now, setNow] = useState(() => Date.now());
   const [sheet, setSheet] = useState(() => (hostState && isLobby(hostState) ? "invite" : null)); // "invite" | { seat } | "end" | "leave"
   const [copied, setCopied] = useState(false);
@@ -536,6 +551,13 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
   const { names, out, cur, dir, over, bank, paused } = state;
   // The big clock is always this phone's player and moves only on their turn. In the list, the current player's row ticks too.
   const heroSeat = me ?? cur;
+  // Per seat: on a connected phone, taken by a phone that dropped off, or open. Unknown (hidden) until the relay reports.
+  const owners = lobbySeats(state).owner;
+  const seatState = i => {
+    if (conn !== "live" || presence == null) return null;
+    if (i === me || presence.some(([, sd]) => sd === i)) return "on";
+    return owners[i] || seenSeats.includes(i) ? "off" : "open";
+  };
   const asClock = used => (bank > 0 ? bank - used : used);
   const usedNow = i => state.used[i] + (i === cur && running ? Math.max(0, now - turnAt) : 0);
   const heroTime = asClock(usedNow(heroSeat));
@@ -554,7 +576,7 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
           <Button t={t} size="sm" icon="share" onClick={() => setSheet("invite")} style={{ flex: 1 }}>Invite</Button>
           <Button t={t} size="sm" icon="resume" onClick={undo} disabled={!canUndo} style={{ flex: 1 }}>Undo</Button>
           <Button t={t} size="sm" icon={paused ? "timer" : "pause"} onClick={() => act("pause")} disabled={over != null} style={{ flex: 1 }}>{paused ? "Resume" : "Pause"}</Button>
-          <Button t={t} size="sm" variant="danger" icon="x" onClick={() => setSheet(isHost ? "end" : "leave")} style={{ flex: 1 }}>{isHost ? "End game" : "Leave"}</Button>
+          <Button t={t} size="sm" variant="danger" icon="x" onClick={() => setSheet(isHost ? "end" : "leave")} style={{ flex: 1 }}>{isHost ? "End" : "Leave"}</Button>
         </ActionRow>)}
       <div data-noswipe>
       <Content style={{ paddingBottom: 64 }}>
@@ -628,6 +650,20 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
                   </div>
                   <div style={{ fontSize: 13, color: i === over ? t.green : t.muted, marginTop: 1 }}>
                     {isOut ? "Knocked out" : i === over ? "Winner" : i === cur && over == null ? "Playing" : i === next ? "Up next" : "Waiting"}
+                    {(() => {
+                      const st = seatState(i);
+                      if (!st) return null;
+                      const label = { on: "Connected", off: "Offline", open: "No phone yet" }[st];
+                      const color = { on: t.green, off: t.red, open: t.muted }[st];
+                      return (
+                        <span style={{ marginLeft: 12, display: "inline-flex", alignItems: "center", gap: 5, color }}>
+                          {st === "open"
+                            ? <span style={{ width: 8, height: 8, borderRadius: 4, border: `1.5px solid ${t.lineStrong}`, boxSizing: "border-box" }} />
+                            : <Dot color={color} size={8} />}
+                          {label}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
                 <span style={{ ...display(26, 750), ...num, color: isOut ? t.muted : clockColor(rowTime(i)) }}>{formatClock(rowTime(i))}</span>
