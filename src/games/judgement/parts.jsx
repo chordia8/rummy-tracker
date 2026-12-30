@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { liveLink, judgementBidFromScore } from "./logic";
+import { judgementBidFromScore } from "./logic";
 import { display, num, signed, RADIUS, SUIT_RED, inputStyle } from "../../theme";
 import { Group, Button, Sheet, SheetTitle, Dot, MiniCard } from "../../ui";
 
@@ -9,9 +9,8 @@ export function JudgementBidCount({ total, tricks, t }) {
   return <span style={num}><span style={{ color, fontWeight: 650 }}>{total} bid</span> of {tricks} trick{tricks !== 1 ? "s" : ""}</span>;
 }
 
-export function LiveShareModal({ t, id, status, onClose, onStop }) {
+export function LiveShareModal({ t, link, status, onClose, onStop }) {
   const [copied, setCopied] = useState(false);
-  const link = liveLink(id);
   const canShare = typeof navigator.share === "function";
   const copyLink = async () => {
     try {

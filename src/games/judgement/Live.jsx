@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { LIVE_RELAY, buildJudgementRounds, JUDGEMENT_TRUMP_CYCLE, withTiedRanks } from "./logic";
+import { LIVE_RELAY, verifyLive, buildJudgementRounds, JUDGEMENT_TRUMP_CYCLE, withTiedRanks } from "./logic";
 import { JudgementBidCount, JudgementScoreboard, RoundStrip, TrumpBlock } from "./parts";
 import { JudgementPositionChart } from "./PositionChart";
 import { num } from "../../theme";
@@ -8,11 +8,12 @@ import { Standings } from "../shared";
 
 // ─── JUDGEMENT LIVE VIEWER ────────────────────────────────────────────────────
 
-export function JudgementLive({ t, id }) {
+export function JudgementLive({ t, id, pub }) {
   const [data, setData] = useState(null);
   const [conn, setConn] = useState("connecting"); // connecting | live | lost
 
   useEffect(() => {
+    if (!pub) return; // links from before signing: nothing to trust
     document.title = "Judgement · Live Scores";
     let es = null;
     let latestTs = 0;
@@ -21,11 +22,12 @@ export function JudgementLive({ t, id }) {
       es = new EventSource(`${LIVE_RELAY}/${id}/sse?since=all`);
       es.onopen = () => setConn("live");
       es.onerror = () => setConn("lost");
-      es.onmessage = (e) => {
+      es.onmessage = async (e) => {
         try {
           const msg = JSON.parse(e.data);
           if (msg.event !== "message") return;
-          const d = JSON.parse(msg.message);
+          // Only snapshots signed by the scorer's key count; anything else is dropped.
+          const d = await verifyLive(pub, JSON.parse(msg.message));
           if (d?.v !== 1 || !(d.ts > latestTs)) return;
           latestTs = d.ts;
           setData(d);
@@ -37,7 +39,7 @@ export function JudgementLive({ t, id }) {
     const onVisible = () => { if (document.visibilityState === "visible") connect(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => { es?.close(); document.removeEventListener("visibilitychange", onVisible); };
-  }, [id]);
+  }, [id, pub]);
 
   const rounds = data ? buildJudgementRounds(data.cfg || {}) : [];
   const names = data?.names || [];
@@ -61,7 +63,7 @@ export function JudgementLive({ t, id }) {
     lost: { dot: t.red, label: "Reconnecting" },
   }[conn];
 
-  let subtitle = "Waiting for the scorekeeper…";
+  let subtitle = pub ? "Waiting for the scorekeeper…" : "This link is out of date";
   if (data?.phase === "setup") subtitle = "Setting up the next game…";
   const playedCount = scores[0]?.length || 0;
   if (finished) subtitle = playedCount < rounds.length ? `Final scores, ended after ${playedCount} of ${rounds.length} rounds` : `Final scores, ${rounds.length} rounds`;
