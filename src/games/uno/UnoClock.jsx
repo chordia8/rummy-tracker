@@ -504,12 +504,12 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
   }
 
   const { names, out, cur, dir, over, bank, paused } = state;
-  // Only the big clock moves, and only on its owner's turn. The list shows each player's time as of their last turn.
+  // The big clock is always this phone's player and moves only on their turn. In the list, the current player's row ticks too.
   const heroSeat = me ?? cur;
   const asClock = used => (bank > 0 ? bank - used : used);
-  const heroUsed = state.used[heroSeat] + (heroSeat === cur && running ? Math.max(0, now - turnAt) : 0);
-  const heroTime = asClock(heroUsed);
-  const rowTime = i => asClock(state.used[i]);
+  const usedNow = i => state.used[i] + (i === cur && running ? Math.max(0, now - turnAt) : 0);
+  const heroTime = asClock(usedNow(heroSeat));
+  const rowTime = i => asClock(usedNow(i));
   const clockColor = v => (bank > 0 && v < 0 ? t.red : t.ink);
   const mine = me != null && cur === me;
   const next = over == null ? nextUp(state) : null;
