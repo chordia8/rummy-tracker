@@ -5,6 +5,7 @@ import { PlayerSetup } from "../shared";
 import {
   UNO_RELAY, UNO_WS, UNO_MAX_PLAYERS, makeUnoId, unoLink, makeClientId, newUnoTable, isValidUnoState, isNewer,
   unoActions, nextUp, formatClock, loadUnoSaved, writeUnoSaved, clearUnoSaved,
+  isLobby, lobbyEntry, mergeLobby, sameLobby, lobbySeats,
 } from "./logic";
 
 // ─── UNO NO MERCY TURN CLOCK ──────────────────────────────────────────────────
@@ -45,7 +46,9 @@ function useUnoTable(id, hostState) {
   const stateRef = useRef(state);
   const turnStartRef = useRef(Date.now());
   const [turnAt, setTurnAt] = useState(() => turnStartRef.current);
-  const by = useRef(makeClientId());
+  // This phone's id at this table, kept so a reload is still the same player.
+  const [cid] = useState(() => { const c = loadUnoSaved()?.cid || makeClientId(); writeUnoSaved({ cid: c }); return c; });
+  const by = useRef(cid);
   const past = useRef([]);
   const wsRef = useRef(null);
   const [canUndo, setCanUndo] = useState(false);
@@ -55,18 +58,6 @@ function useUnoTable(id, hostState) {
   // The indicator only changes after a signal has been missing for a few seconds,
   // so a single dropped connection or failed request doesn't make it flicker.
   const net = useRef({ sseOpen: false, lastGood: 0, errSince: 0, err: "" });
-
-  const apply = useCallback(next => {
-    if (!isValidUnoState(next) || !isNewer(next, stateRef.current)) return false;
-    if (stateRef.current) { past.current.push(stateRef.current); if (past.current.length > 30) past.current.shift(); }
-    stateRef.current = next;
-    turnStartRef.current = Date.now();
-    setTurnAt(turnStartRef.current);
-    setCanUndo(past.current.length > 0);
-    setState(next);
-    writeUnoSaved({ id, state: next });
-    return true;
-  }, [id]);
 
   // Publish; if the network drops, keep retrying until a newer state supersedes this one.
   const post = useCallback(async s => {
@@ -89,6 +80,43 @@ function useUnoTable(id, hostState) {
       }
     }
   }, [id]);
+
+  const show = useCallback(next => {
+    stateRef.current = next;
+    turnStartRef.current = Date.now();
+    setTurnAt(turnStartRef.current);
+    setState(next);
+    writeUnoSaved({ id, state: next });
+  }, [id]);
+
+  const apply = useCallback(next => {
+    if (!isValidUnoState(next)) return false;
+    const cur = stateRef.current;
+    // Lobby: merge entries instead of replacing, and pass on anything the sender hadn't seen.
+    if (isLobby(cur) && isLobby(next) && next.n === cur.n) {
+      const merged = mergeLobby(cur, next);
+      if (sameLobby(merged, cur)) return false;
+      if (sameLobby(merged, next)) { show(merged); return true; }
+      const out = { ...merged, ts: Date.now(), by: by.current };
+      show(out);
+      post(out);
+      return true;
+    }
+    if (!isNewer(next, cur)) return false;
+    if (cur) { past.current.push(cur); if (past.current.length > 30) past.current.shift(); }
+    setCanUndo(past.current.length > 0);
+    show(next);
+    return true;
+  }, [show, post]);
+
+  const lobbySet = useCallback(patch => {
+    const cur = stateRef.current;
+    if (!isLobby(cur)) return;
+    const next = lobbyEntry(cur, cid, patch);
+    show(next);
+    post(next);
+  }, [cid, show, post]);
+
 
   // ntfy.sh allows each IP (a whole table on one Wi-Fi shares one) a burst of 60
   // requests, refilling one every 5 seconds, so requests are spent sparingly:
@@ -207,7 +235,7 @@ function useUnoTable(id, hostState) {
     if (apply(next)) { past.current.pop(); setCanUndo(past.current.length > 0); post(next); }
   }, [apply, post]);
 
-  return { state, turnAt, conn, sync, problem, canUndo, act, undo };
+  return { state, turnAt, conn, sync, problem, canUndo, act, undo, cid, lobbySet };
 }
 
 // ── Screen ──
@@ -215,20 +243,21 @@ function useUnoTable(id, hostState) {
 export function UnoClock({ t, onBack }) {
   const [saved, setSaved] = useState(loadUnoSaved);
   const [hostState, setHostState] = useState(null);
+  const [cid] = useState(() => loadUnoSaved()?.cid || makeClientId());
 
   if (!saved) {
-    return <UnoSetup t={t} onBack={onBack} onStart={(table, me) => {
+    return <UnoSetup t={t} onBack={onBack} host={cid} onStart={(table, me) => {
       const id = makeUnoId();
-      writeUnoSaved({ id, me, state: table });
+      writeUnoSaved({ id, me, cid, state: table });
       setHostState(table);
-      setSaved({ id, me, state: table });
+      setSaved({ id, me, cid, state: table });
     }} />;
   }
   return <UnoTable key={saved.id} t={t} id={saved.id} hostState={hostState} onBack={onBack}
     onLeave={() => { clearUnoSaved(); setHostState(null); setSaved(null); }} />;
 }
 
-function UnoSetup({ t, onBack, onStart }) {
+function UnoSetup({ t, onBack, onStart, host }) {
   const [count, setCount] = useState(4);
   const [names, setNames] = useState([]);
   const [mode, setMode] = useState("bank");
@@ -237,14 +266,14 @@ function UnoSetup({ t, onBack, onStart }) {
   const nameAt = i => (names[i] || "").trim() || `Player ${i + 1}`;
   const start = () => {
     const list = Array.from({ length: count }, (_, i) => nameAt(i));
-    onStart(newUnoTable({ names: list, bankMin: mode === "bank" ? bank : 0, incSec: inc }), null);
+    onStart(newUnoTable({ names: list, bankMin: mode === "bank" ? bank : 0, incSec: inc, host }), null);
   };
   return (
     <Screen t={t}>
       <TopBar t={t} onBack={onBack} title="Uno No Mercy" subtitle="Synced turn clock, one phone each" />
       <Content>
         <div style={{ fontSize: 15, color: t.body, lineHeight: 1.5, marginBottom: 4 }}>
-          Everyone opens the same link on their own phone and taps Done after their turn. Enter names in seating order, going the way play starts.
+          Enter the names in seating order, going the way play starts. You'll get a link to send around; everyone opens it, picks their name and taps Ready, then you start the game.
         </div>
         <SectionTitle t={t}>Clock</SectionTitle>
         <Segmented t={t} label="Clock style" value={mode} onChange={setMode}
@@ -259,19 +288,22 @@ function UnoSetup({ t, onBack, onStart }) {
         )}
         <PlayerSetup t={t} counts={Array.from({ length: UNO_MAX_PLAYERS - 1 }, (_, i) => i + 2)} playerCount={count} setPlayerCount={setCount}
           names={names} onNameChange={(i, v) => setNames(n => { const a = n.slice(); a[i] = v; return a; })}
-          placeholder={i => `Player ${i + 1}`} onStart={start} />
+          placeholder={i => `Player ${i + 1}`} onStart={start} startLabel="Create table" />
       </Content>
     </Screen>
   );
 }
 
 function UnoTable({ t, id, hostState, onBack, onLeave }) {
-  const { state, turnAt, conn, sync, problem, canUndo, act, undo } = useUnoTable(id, hostState);
-  const [me, setMeState] = useState(() => loadUnoSaved()?.me ?? null);
+  const { state, turnAt, conn, sync, problem, canUndo, act, undo, cid, lobbySet } = useUnoTable(id, hostState);
+  // `meOverride`: undefined = follow the seat claimed in the lobby, null = not picked, number = picked in game.
+  const [meOverride, setMeOverride] = useState(() => { const m = loadUnoSaved()?.me; return m === -1 ? null : Number.isInteger(m) ? m : undefined; });
+  const lobbySeat = state ? lobbySeats(state).seatOf[cid] : undefined;
+  const me = meOverride !== undefined ? meOverride : (lobbySeat ?? null);
   const [now, setNow] = useState(() => Date.now());
-  const [sheet, setSheet] = useState(null); // "invite" | { seat } | "restart" | "leave"
+  const [sheet, setSheet] = useState(() => (hostState && isLobby(hostState) ? "invite" : null)); // "invite" | { seat } | "restart" | "leave"
   const [copied, setCopied] = useState(false);
-  const setMe = i => { setMeState(i); writeUnoSaved({ me: i }); unlockAudio(); };
+  const setMe = i => { setMeOverride(i); writeUnoSaved({ me: i ?? -1 }); unlockAudio(); };
 
   const running = !!state && !state.paused && state.over == null;
   useEffect(() => {
@@ -355,11 +387,80 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
     );
   }
 
+  if (isLobby(state)) {
+    const { owner, seatOf } = lobbySeats(state);
+    const mySeat = seatOf[cid];
+    const myEntry = state.lobby?.[cid];
+    const isHost = state.host === cid;
+    const readyCount = state.names.filter((_, i) => owner[i] && state.lobby[owner[i]]?.r).length;
+    const allReady = readyCount === state.names.length;
+    const taken = Object.keys(owner).length;
+    return (
+      <Screen t={t}>
+        {topBar(`Lobby, ${readyCount} of ${state.names.length} ready`,
+          <ActionRow>
+            <Button t={t} size="sm" icon="share" onClick={() => setSheet("invite")} style={{ flex: 1 }}>Invite</Button>
+            <Button t={t} size="sm" variant="danger" icon="x" onClick={() => setSheet("leave")} style={{ flex: 1 }}>Leave</Button>
+          </ActionRow>)}
+        <div data-noswipe>
+        <Content>
+          <SectionTitle t={t} style={{ marginTop: 4 }}>{mySeat == null ? "Pick your name" : "You are " + state.names[mySeat]}</SectionTitle>
+          {myEntry?.s != null && mySeat == null && (
+            <div style={{ fontSize: 14, color: t.red, marginBottom: 8 }}>Someone took that name first. Pick another.</div>
+          )}
+          <Group t={t}>
+            {state.names.map((n, i) => {
+              const who = owner[i];
+              const mineRow = who === cid;
+              const ready = !!(who && state.lobby[who]?.r);
+              return (
+                <Row key={i} onClick={who && !mineRow ? undefined : () => lobbySet({ s: mineRow ? null : i })} style={{ minHeight: 60, opacity: who && !mineRow ? 0.7 : 1, background: mineRow ? t.blueSoft : undefined }}>
+                  <div style={{ flex: 1, minWidth: 0, fontSize: 17, fontWeight: 650, color: t.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n}</div>
+                  <span style={{ fontSize: 14, fontWeight: 650, color: ready ? t.green : mineRow ? t.blue : t.muted }}>
+                    {ready ? (mineRow ? "You, ready" : "Ready") : mineRow ? "You" : who ? "Joined" : "Open"}
+                  </span>
+                  {ready && <Icon name="check" size={18} style={{ color: t.green }} />}
+                </Row>
+              );
+            })}
+          </Group>
+          <Button t={t} variant={myEntry?.r ? "secondary" : "primary"} disabled={mySeat == null} onClick={() => lobbySet({ r: myEntry?.r ? 0 : 1 })}
+            style={{ width: "100%", height: 64, fontSize: 20, marginTop: 16 }}>
+            {myEntry?.r ? "Ready, tap to undo" : "I'm ready"}
+          </Button>
+          {isHost ? (
+            <>
+              <Button t={t} variant={allReady ? "primary" : "secondary"} onClick={() => act("start")} style={{ width: "100%", height: 56, marginTop: 10 }}>
+                {allReady ? "Start game" : "Start anyway"}
+              </Button>
+              <div style={{ fontSize: 13, color: t.muted, lineHeight: 1.45, marginTop: 10 }}>
+                {allReady ? "Everyone is ready." : `${taken} of ${state.names.length} names taken, ${readyCount} ready.`} Anyone left out can still be played for from another phone, so you can start without them.
+              </div>
+            </>
+          ) : (
+            <div style={{ fontSize: 14, color: t.muted, lineHeight: 1.45, marginTop: 14 }}>
+              {allReady ? "Everyone is ready. Waiting for the host to start." : "The host starts the game once everyone is ready."}
+            </div>
+          )}
+        </Content>
+        </div>
+        {inviteSheet}
+        {sheet === "leave" && (
+          <ConfirmSheet t={t} title="Leave this table?" body="This phone stops following the table. You can rejoin with the invite link."
+            confirmLabel="Leave" onConfirm={onLeave} onCancel={() => setSheet(null)} />
+        )}
+      </Screen>
+    );
+  }
+
   const { names, out, cur, dir, over, bank, paused } = state;
-  const running2 = running;
-  const liveUsed = i => state.used[i] + (i === cur && running2 ? Math.max(0, now - turnAt) : 0);
-  const shown = i => (bank > 0 ? bank - liveUsed(i) : liveUsed(i));
-  const clockColor = i => (bank > 0 && shown(i) < 0 ? t.red : t.ink);
+  // Only the big clock moves, and only on its owner's turn. The list shows each player's time as of their last turn.
+  const heroSeat = me ?? cur;
+  const asClock = used => (bank > 0 ? bank - used : used);
+  const heroUsed = state.used[heroSeat] + (heroSeat === cur && running ? Math.max(0, now - turnAt) : 0);
+  const heroTime = asClock(heroUsed);
+  const rowTime = i => asClock(state.used[i]);
+  const clockColor = v => (bank > 0 && v < 0 ? t.red : t.ink);
   const mine = me != null && cur === me;
   const next = over == null ? nextUp(state) : null;
   const seat = typeof sheet === "object" && sheet ? sheet.seat : null;
@@ -403,9 +504,11 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
               background: mine ? t.blueSoft : t.card, border: `1px solid ${mine ? t.blue : t.line}`, borderRadius: RADIUS.card,
               padding: "20px 20px 18px", marginTop: 8, opacity: paused ? 0.6 : 1,
             }}>
-              <div style={{ fontSize: 15, fontWeight: 600, color: mine ? t.blue : t.muted }}>{mine ? "Your turn" : paused ? "Paused on" : "Now playing"}</div>
-              <div style={{ ...display(40), color: t.ink, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{names[cur]}</div>
-              <div style={{ ...display(104, 800), ...num, color: clockColor(cur), lineHeight: 1, marginTop: 6 }}>{formatClock(shown(cur))}</div>
+              <div style={{ fontSize: 15, fontWeight: 600, color: mine ? t.blue : t.muted }}>
+                {mine ? (paused ? "Paused, your turn" : "Your turn") : me == null ? (paused ? "Paused on" : "Now playing") : paused ? "Paused" : `${names[cur]} is playing`}
+              </div>
+              <div style={{ ...display(40), color: t.ink, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{names[heroSeat]}</div>
+              <div style={{ ...display(104, 800), ...num, color: clockColor(heroTime), lineHeight: 1, marginTop: 6, opacity: heroSeat === cur ? 1 : 0.55 }}>{formatClock(heroTime)}</div>
               <div style={{ fontSize: 14, color: t.muted, marginTop: 10, display: "flex", alignItems: "center", gap: 6 }}>
                 <Icon name="chevron" size={16} style={{ transform: dir === 1 ? "none" : "rotate(180deg)" }} />
                 Next up: {names[next]}
@@ -428,7 +531,7 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
         )}
 
         <SectionTitle t={t} right={me != null && (
-          <button type="button" className="press" onClick={() => setMeState(null)} style={{ background: "none", border: "none", color: t.blue, fontSize: 14, fontWeight: 600, cursor: "pointer", padding: 0 }}>
+          <button type="button" className="press" onClick={() => setMe(null)} style={{ background: "none", border: "none", color: t.blue, fontSize: 14, fontWeight: 600, cursor: "pointer", padding: 0 }}>
             You are {names[me]}, change
           </button>)}>Players</SectionTitle>
         <Group t={t}>
@@ -447,7 +550,7 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
                     {isOut ? "Knocked out" : i === over ? "Winner" : i === cur && over == null ? "Playing" : i === next ? "Up next" : "Waiting"}
                   </div>
                 </div>
-                <span style={{ ...display(26, 750), ...num, color: isOut ? t.muted : clockColor(i) }}>{formatClock(shown(i))}</span>
+                <span style={{ ...display(26, 750), ...num, color: isOut ? t.muted : clockColor(rowTime(i)) }}>{formatClock(rowTime(i))}</span>
               </Row>
             );
           })}

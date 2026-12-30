@@ -29,9 +29,9 @@ export function makeUnoId() {
 export const unoLink = id => `${window.location.origin}/?clock=${id}`;
 export const makeClientId = () => Math.random().toString(36).slice(2, 8);
 
-export function newUnoTable({ names, first = 0, bankMin = 0, incSec = 0 }) {
+export function newUnoTable({ names, first = 0, bankMin = 0, incSec = 0, host = "" }) {
   return {
-    v: 1, n: 1, ts: Date.now(), by: "",
+    v: 1, n: 1, ts: Date.now(), by: host, phase: "lobby", lobby: {}, host,
     names, out: names.map(() => false), used: names.map(() => 0),
     cur: first, dir: 1, paused: false, over: null,
     bank: bankMin * 60000, // 0 = count up, else each player's time bank
@@ -53,6 +53,44 @@ export function isNewer(a, b) {
   if (a.n !== b.n) return a.n > b.n;
   if (a.ts !== b.ts) return a.ts > b.ts;
   return String(a.by) > String(b.by);
+}
+
+// ─── LOBBY ────────────────────────────────────────────────────────────────────
+// Before play, each phone owns exactly one entry in `lobby` (keyed by its saved
+// client id): { s: seat or null, c: when the seat was claimed, r: ready, t: last
+// change }. Lobby states are merged entry by entry (newest t per phone), never
+// replaced, so two people picking a name or tapping Ready at the same moment
+// can't erase each other. Starting the game bumps `n`, which beats any lobby write.
+
+export const isLobby = s => s?.phase === "lobby";
+
+export function lobbyEntry(s, cid, patch) {
+  const now = Date.now();
+  const prev = s.lobby?.[cid] || { s: null, c: 0, r: 0, t: 0 };
+  const e = { ...prev, ...patch, t: Math.max(now, prev.t + 1) };
+  if ("s" in patch && patch.s !== prev.s) { e.c = now; e.r = 0; }
+  if (e.s == null) e.r = 0;
+  return { ...s, lobby: { ...s.lobby, [cid]: e }, ts: now, by: cid };
+}
+
+const validEntry = (e, n) => e && typeof e === "object" && Number.isFinite(e.t) && Number.isFinite(e.c)
+  && (e.s === null || (Number.isInteger(e.s) && e.s >= 0 && e.s < n));
+export function mergeLobby(a, b) {
+  const lobby = { ...a.lobby };
+  for (const [k, e] of Object.entries(b.lobby || {})) {
+    if (validEntry(e, a.names.length) && (!lobby[k] || e.t > lobby[k].t)) lobby[k] = { s: e.s, c: e.c, r: e.r ? 1 : 0, t: e.t };
+  }
+  return { ...a, lobby };
+}
+export const sameLobby = (a, b) => JSON.stringify(a.lobby || {}) === JSON.stringify(b.lobby || {});
+
+// Who sits where: the earliest claim on a seat wins, a later claimant has to choose again.
+export function lobbySeats(s) {
+  const owner = {}, seatOf = {};
+  const claims = Object.entries(s.lobby || {}).filter(([, e]) => Number.isInteger(e.s) && e.s >= 0 && e.s < s.names.length)
+    .sort((x, y) => x[1].c - y[1].c || (x[0] < y[0] ? -1 : 1));
+  for (const [cid, e] of claims) if (!(e.s in owner)) { owner[e.s] = cid; seatOf[cid] = e.s; }
+  return { owner, seatOf };
 }
 
 export const activeCount = s => s.out.filter(o => !o).length;
@@ -112,6 +150,8 @@ export const unoActions = {
   },
   // Someone emptied their hand.
   win: (s, el, by, i) => commit(s, el, { over: i }, by),
+  // Host starts play from the lobby.
+  start: (s, el, by) => ({ ...s, phase: "play", n: s.n + 1, ts: Date.now(), by }),
   pause: (s, el, by) => commit(s, el, { paused: !s.paused }, by),
   // Same table, new game.
   rematch: (s, el, by) => {
