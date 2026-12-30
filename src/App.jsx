@@ -10,15 +10,17 @@ import { CanastaRules } from "./games/CanastaRules";
 import { Judgement } from "./games/judgement/Judgement";
 import { JudgementLive } from "./games/judgement/Live";
 import { JudgementReplayLink } from "./games/judgement/Replay";
+import { UnoClock } from "./games/uno/UnoClock";
 import { useSwipeNav } from "./swipe";
 import { LIVE_ID_FROM_URL, REPLAY_CODE_FROM_URL } from "./games/judgement/logic";
+import { UNO_ID_FROM_URL } from "./games/uno/logic";
 
 // ─── ROOT APP ─────────────────────────────────────────────────────────────────
 
 export default function App() {
   const [darkMode, setDarkMode] = useState(loadDarkMode);
   // Screen plus in-app history, so a swipe can go back and forward.
-  const [nav, setNav] = useState(() => ({ screen: LIVE_ID_FROM_URL ? "live" : REPLAY_CODE_FROM_URL ? "replay-link" : "home", back: [], fwd: [] }));
+  const [nav, setNav] = useState(() => ({ screen: UNO_ID_FROM_URL ? "game-uno" : LIVE_ID_FROM_URL ? "live" : REPLAY_CODE_FROM_URL ? "replay-link" : "home", back: [], fwd: [] }));
   const { screen } = nav;
   const setScreen = next => setNav(n => (next === n.screen ? n : { screen: next, back: [...n.back, n.screen], fwd: [] }));
   const goBack = () => setNav(n => (n.back.length ? { screen: n.back.at(-1), back: n.back.slice(0, -1), fwd: [n.screen, ...n.fwd] } : n));
@@ -56,6 +58,7 @@ export default function App() {
       {screen === "game-cabo" && <Cabo t={t} onBack={home} />}
       {screen === "game-canasta" && <CanastaRules t={t} onBack={home} />}
       {screen === "game-judgement" && <Judgement t={t} onBack={home} />}
+      {screen === "game-uno" && <UnoClock t={t} onBack={home} />}
       {screen === "live" && <JudgementLive t={t} id={LIVE_ID_FROM_URL} />}
       {screen === "replay-link" && (
         <JudgementReplayLink t={t} code={REPLAY_CODE_FROM_URL}

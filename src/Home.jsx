@@ -11,6 +11,7 @@ const GAMES = [
   { id: "judgement", name: "Judgement", index: "J", suit: "spade", about: "Bid your tricks exactly, 2–15 players" },
   { id: "rummy", name: "Liverpool Rummy", index: "L", suit: "heart", about: "Seven contracts, 2–8 players" },
   { id: "cabo", name: "Cabo", index: "C", suit: "club", about: "Lowest hand wins, 2–8 players" },
+  { id: "uno", name: "Uno No Mercy", index: "U", suit: "heart", about: "Synced turn clock, one phone each" },
   { id: "canasta", name: "Canasta", index: "C", suit: "diamond", about: "Rules for 4 players in 2 teams" },
 ];
 
