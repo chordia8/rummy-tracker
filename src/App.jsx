@@ -1,6 +1,6 @@
 import { useState, useLayoutEffect, useRef } from "react";
 import { THEMES } from "./theme";
-import { ThemeContext, loadDarkMode, saveDarkMode } from "./themeContext";
+import { ThemeContext, loadDarkMode, saveDarkMode, clearDarkMode } from "./themeContext";
 import { RECIPES } from "./recipes/data";
 import { HomeScreen } from "./Home";
 import { RecipeView } from "./recipes/RecipeView";
@@ -38,6 +38,14 @@ export default function App() {
   }, [t]);
 
 
+  // Switching the phone between light and dark updates the app right away.
+  useLayoutEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!mq) return;
+    const onChange = e => { clearDarkMode(); setDarkMode(e.matches); };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const toggle = () => setDarkMode(d => { saveDarkMode(!d); return !d; });
   // Back buttons step back through history when it leads home, else jump home.
   const home = () => setNav(n => (n.back.at(-1) === "home"

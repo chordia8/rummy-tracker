@@ -13,7 +13,7 @@
     <script>
       // Paint the right page color before React loads (no light flash in dark mode).
       try {
-        var s = localStorage.getItem("app-theme");
+        var s = sessionStorage.getItem("app-theme");
         var dark = s ? s === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
         if (dark) document.documentElement.style.setProperty("--table", "#0D1411");
       } catch (e) {}
