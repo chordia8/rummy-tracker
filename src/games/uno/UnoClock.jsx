@@ -69,7 +69,7 @@ function useUnoTable(id, hostState) {
 
   // Publish; if the network drops, keep retrying until a newer state supersedes this one.
   const post = useCallback(async s => {
-    for (;;) {
+    for (let tries = 0; ; tries++) {
       try {
         const res = await fetch(`${UNO_RELAY}/${id}`, { method: "POST", body: JSON.stringify(s) });
         if (!res.ok) throw new Error(`relay answered ${res.status}`);
@@ -78,57 +78,59 @@ function useUnoTable(id, hostState) {
       } catch (e) {
         net.current.errSince ||= Date.now();
         net.current.err = e?.message || "request failed";
-        await new Promise(r => setTimeout(r, 2000));
+        await new Promise(r => setTimeout(r, Math.min(2000 * 2 ** tries, 20000)));
         if (stateRef.current !== s) return;
       }
     }
   }, [id]);
 
+  // ntfy.sh allows each IP (a whole table on one Wi-Fi shares one) a burst of 60
+  // requests, refilling one every 5 seconds, so requests are spent sparingly:
+  // the live stream carries everything, and polling is only a slow fallback while
+  // the stream is down. Reconnects back off instead of retrying every few seconds.
   useEffect(() => {
-    let es = null;
+    let es = null, retry = null, failures = 0, dead = false;
+    const handle = line => {
+      try {
+        const msg = JSON.parse(line);
+        if (msg.event === "message") apply(JSON.parse(msg.message));
+      } catch { /* not a table state */ }
+    };
     const connect = () => {
+      clearTimeout(retry);
       es?.close();
       es = new EventSource(`${UNO_RELAY}/${id}/sse?since=latest`);
-      es.onopen = () => { net.current.sseOpen = true; };
-      es.onerror = () => { net.current.sseOpen = false; };
-      es.onmessage = e => {
-        try {
-          const msg = JSON.parse(e.data);
-          if (msg.event === "message") apply(JSON.parse(msg.message));
-        } catch { /* not a table state */ }
+      es.onopen = () => { net.current.sseOpen = true; failures = 0; };
+      es.onerror = () => {
+        net.current.sseOpen = false;
+        es.close(); // reconnect ourselves, slower each time (3s, 6s ... 30s)
+        if (!dead) retry = setTimeout(connect, Math.min(3000 * 2 ** failures++, 30000) + Math.random() * 1000);
       };
+      es.onmessage = e => handle(e.data);
     };
     connect();
-    // Backup: also ask for the latest state every few seconds, in case the stream
-    // is cut by the network or the phone sleeping. Whichever arrives first wins.
     const poll = async () => {
-      if (document.visibilityState !== "visible") return;
       try {
         const res = await fetch(`${UNO_RELAY}/${id}/json?poll=1&since=latest`);
         if (!res.ok) throw new Error(`relay answered ${res.status}`);
         net.current.lastGood = Date.now();
-        for (const line of (await res.text()).split("\n")) {
-          if (!line.trim()) continue;
-          try {
-            const msg = JSON.parse(line);
-            if (msg.event === "message") apply(JSON.parse(msg.message));
-          } catch { /* not a table state */ }
-        }
+        (await res.text()).split("\n").forEach(line => line.trim() && handle(line));
       } catch (e) { net.current.err ||= e?.message || ""; }
     };
-    const pollTimer = setInterval(poll, 2500);
+    const startedAt = Date.now();
+    let downFor = 0;
     const tick = setInterval(() => {
       const n = net.current, at = Date.now();
-      if (n.sseOpen) n.lastGood = at;
-      setConn(c => (n.lastGood === 0 ? (at - startedAt > 6000 ? "lost" : c) : at - n.lastGood < 6000 ? "live" : "lost"));
+      if (n.sseOpen) { n.lastGood = at; downFor = 0; } else downFor++;
+      if (downFor > 0 && downFor % 15 === 0 && document.visibilityState === "visible") poll(); // every 15s while the stream is down
+      setConn(c => (n.lastGood === 0 ? (at - startedAt > 8000 ? "lost" : c) : at - n.lastGood < 8000 ? "live" : "lost"));
       const bad = n.errSince > 0 && at - n.errSince > 5000;
       setSync(bad ? "error" : "ok");
       setProblem(bad ? n.err : "");
     }, 1000);
-    const startedAt = Date.now();
-    const onVisible = () => { if (document.visibilityState === "visible") { connect(); poll(); } };
+    const onVisible = () => { if (document.visibilityState === "visible" && !net.current.sseOpen) { failures = 0; connect(); poll(); } };
     document.addEventListener("visibilitychange", onVisible);
-    return () => { es?.close(); clearInterval(pollTimer); clearInterval(tick); document.removeEventListener("visibilitychange", onVisible); };
+    return () => { dead = true; clearTimeout(retry); es?.close(); clearInterval(tick); document.removeEventListener("visibilitychange", onVisible); };
   }, [id, apply]);
 
   useEffect(() => { if (hostState) post(hostState); }, [hostState, post]);
