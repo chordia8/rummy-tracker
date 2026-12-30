@@ -233,10 +233,11 @@ function UnoSetup({ t, onBack, onStart }) {
   const [names, setNames] = useState([]);
   const [mode, setMode] = useState("bank");
   const [bank, setBank] = useState(5);
+  const [inc, setInc] = useState(0);
   const nameAt = i => (names[i] || "").trim() || `Player ${i + 1}`;
   const start = () => {
     const list = Array.from({ length: count }, (_, i) => nameAt(i));
-    onStart(newUnoTable({ names: list, bankMin: mode === "bank" ? bank : 0 }), null);
+    onStart(newUnoTable({ names: list, bankMin: mode === "bank" ? bank : 0, incSec: inc }), null);
   };
   return (
     <Screen t={t}>
@@ -249,9 +250,11 @@ function UnoSetup({ t, onBack, onStart }) {
         <Segmented t={t} label="Clock style" value={mode} onChange={setMode}
           options={[{ value: "bank", label: "Time bank" }, { value: "up", label: "Count up" }]} />
         {mode === "bank" && (
-          <div style={{ marginTop: 12 }}>
+          <div style={{ marginTop: 12, marginBottom: 20 }}>
             <div style={{ fontSize: 14, color: t.muted, marginBottom: 8 }}>Minutes each player starts with</div>
             <NumberPicker t={t} label="Minutes per player" values={[2, 3, 5, 8, 10, 15]} value={bank} onChange={setBank} />
+            <div style={{ fontSize: 14, color: t.muted, margin: "16px 0 8px" }}>Increment, seconds added back after each turn (0 for none)</div>
+            <NumberPicker t={t} label="Increment in seconds" values={[0, 2, 3, 5, 10, 15]} value={inc} onChange={setInc} />
           </div>
         )}
         <PlayerSetup t={t} counts={Array.from({ length: UNO_MAX_PLAYERS - 1 }, (_, i) => i + 2)} playerCount={count} setPlayerCount={setCount}
@@ -450,7 +453,7 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
           })}
         </Group>
         <div style={{ fontSize: 13, color: t.muted, lineHeight: 1.45, marginTop: 10 }}>
-          {bank > 0 ? "Each clock counts down from the time bank." : "Each clock shows total thinking time so far."} Tap a name to hand them the turn, knock them out at 25 cards, or call the win.
+          {bank > 0 ? `Each clock counts down from the time bank${state.inc ? `, and ${state.inc / 1000} seconds come back after every turn` : ""}.` : "Each clock shows total thinking time so far."} Tap a name to hand them the turn, knock them out at 25 cards, or call the win.
         </div>
         <Button t={t} variant="danger" onClick={() => setSheet("leave")} style={{ width: "100%", marginTop: 28 }}>Leave this table</Button>
       </Content>
