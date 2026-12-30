@@ -19,6 +19,7 @@ export function gameStatus(id) {
     const s = loadUnoSaved();
     if (!s) return null;
     const st = s.state;
+    if (st?.phase === "ended") return null;
     if (!st?.names) return "Table open";
     return st.over != null ? `${st.names[st.over]} won` : `Table open, ${st.names[st.cur]}'s turn`;
   }

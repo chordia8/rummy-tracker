@@ -3,7 +3,7 @@ import { display, num, inputStyle, RADIUS } from "../../theme";
 import { Screen, Content, TopBar, ActionRow, Button, Group, Row, SectionTitle, Sheet, SheetTitle, ConfirmSheet, Segmented, NumberPicker, Dot, Icon } from "../../ui";
 import { PlayerSetup } from "../shared";
 import {
-  UNO_RELAY, UNO_WS, UNO_MAX_PLAYERS, makeUnoId, unoLink, makeClientId, newUnoTable, isValidUnoState, isNewer,
+  UNO_RELAY, UNO_WS, UNO_MAX_PLAYERS, makeUnoId, unoLink, makeClientId, isEnded, newUnoTable, isValidUnoState, isNewer,
   unoActions, nextUp, formatClock, loadUnoSaved, writeUnoSaved, clearUnoSaved,
   isLobby, lobbyEntry, mergeLobby, sameLobby, lobbySeats,
 } from "./logic";
@@ -230,12 +230,21 @@ function useUnoTable(id, hostState) {
 
   const undo = useCallback(() => {
     const s = stateRef.current, prev = past.current.pop();
-    if (!s || !prev) return;
+    if (!s || !prev || isEnded(s)) return;
     const next = { ...prev, n: s.n + 1, ts: Date.now(), by: by.current };
     if (apply(next)) { past.current.pop(); setCanUndo(past.current.length > 0); post(next); }
   }, [apply, post]);
 
-  return { state, turnAt, conn, sync, problem, canUndo, act, undo, cid, lobbySet };
+  // Host ends the table: publish the final state and wait (briefly) until it is out.
+  const endTable = useCallback(async () => {
+    const s = stateRef.current;
+    if (!s) return;
+    const next = unoActions.end(s, 0, by.current);
+    if (!apply(next)) return;
+    await Promise.race([post(next), new Promise(r => setTimeout(r, 6000))]);
+  }, [apply, post]);
+
+  return { state, turnAt, conn, sync, problem, canUndo, act, undo, cid, lobbySet, endTable };
 }
 
 // ── Screen ──
@@ -345,13 +354,13 @@ function UnoSetup({ t, onBack, onStart, host }) {
 }
 
 function UnoTable({ t, id, hostState, onBack, onLeave }) {
-  const { state, turnAt, conn, sync, problem, canUndo, act, undo, cid, lobbySet } = useUnoTable(id, hostState);
+  const { state, turnAt, conn, sync, problem, canUndo, act, undo, cid, lobbySet, endTable } = useUnoTable(id, hostState);
   // `meOverride`: undefined = follow the seat claimed in the lobby, null = not picked, number = picked in game.
   const [meOverride, setMeOverride] = useState(() => { const m = loadUnoSaved()?.me; return m === -1 ? null : Number.isInteger(m) ? m : undefined; });
   const lobbySeat = state ? lobbySeats(state).seatOf[cid] : undefined;
   const me = meOverride !== undefined ? meOverride : (lobbySeat ?? null);
   const [now, setNow] = useState(() => Date.now());
-  const [sheet, setSheet] = useState(() => (hostState && isLobby(hostState) ? "invite" : null)); // "invite" | { seat } | "restart" | "leave"
+  const [sheet, setSheet] = useState(() => (hostState && isLobby(hostState) ? "invite" : null)); // "invite" | { seat } | "end" | "leave"
   const [copied, setCopied] = useState(false);
   const setMe = i => { setMeOverride(i); writeUnoSaved({ me: i ?? -1 }); unlockAudio(); };
 
@@ -437,11 +446,28 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
     );
   }
 
+  if (isEnded(state)) {
+    return (
+      <Screen t={t}>
+        {topBar("Game ended")}
+        <Content>
+          <div style={{ ...display(30), color: t.ink }}>This game has ended</div>
+          <div style={{ fontSize: 16, color: t.muted, lineHeight: 1.5, marginTop: 8 }}>
+            {state.host === cid ? "You ended it for everyone." : "The host ended it."} Its link no longer works. Start a new table from the Uno page.
+          </div>
+          <Button t={t} variant="primary" onClick={onLeave} style={{ width: "100%", marginTop: 24, height: 52 }}>Done</Button>
+        </Content>
+      </Screen>
+    );
+  }
+
+  const isHost = state.host === cid;
+  const finish = async () => { setSheet(null); await endTable(); onLeave(); };
+
   if (isLobby(state)) {
     const { owner, seatOf } = lobbySeats(state);
     const mySeat = seatOf[cid];
     const myEntry = state.lobby?.[cid];
-    const isHost = state.host === cid;
     const readyCount = state.names.filter((_, i) => owner[i] && state.lobby[owner[i]]?.r).length;
     const allReady = readyCount === state.names.length;
     const taken = Object.keys(owner).length;
@@ -450,7 +476,7 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
         {topBar(`Lobby, ${readyCount} of ${state.names.length} ready`,
           <ActionRow>
             <Button t={t} size="sm" icon="share" onClick={() => setSheet("invite")} style={{ flex: 1 }}>Invite</Button>
-            <Button t={t} size="sm" variant="danger" icon="x" onClick={() => setSheet("leave")} style={{ flex: 1 }}>Leave</Button>
+            <Button t={t} size="sm" variant="danger" icon="x" onClick={() => setSheet(isHost ? "end" : "leave")} style={{ flex: 1 }}>{isHost ? "End game" : "Leave"}</Button>
           </ActionRow>)}
         <div data-noswipe>
         <Content>
@@ -495,6 +521,10 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
         </Content>
         </div>
         {inviteSheet}
+        {sheet === "end" && (
+          <ConfirmSheet t={t} title="End this game?" body="It ends for everyone at the table, the invite link stops working, and you go back to the Uno page."
+          confirmLabel="End game" onConfirm={finish} onCancel={() => setSheet(null)} />
+        )}
         {sheet === "leave" && (
           <ConfirmSheet t={t} title="Leave this table?" body="This phone stops following the table. You can rejoin with the invite link."
             confirmLabel="Leave" onConfirm={onLeave} onCancel={() => setSheet(null)} />
@@ -524,7 +554,7 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
           <Button t={t} size="sm" icon="share" onClick={() => setSheet("invite")} style={{ flex: 1 }}>Invite</Button>
           <Button t={t} size="sm" icon="resume" onClick={undo} disabled={!canUndo} style={{ flex: 1 }}>Undo</Button>
           <Button t={t} size="sm" icon={paused ? "timer" : "pause"} onClick={() => act("pause")} disabled={over != null} style={{ flex: 1 }}>{paused ? "Resume" : "Pause"}</Button>
-          <Button t={t} size="sm" variant="danger" icon="restart" onClick={() => setSheet("restart")} style={{ flex: 1 }}>Restart</Button>
+          <Button t={t} size="sm" variant="danger" icon="x" onClick={() => setSheet(isHost ? "end" : "leave")} style={{ flex: 1 }}>{isHost ? "End game" : "Leave"}</Button>
         </ActionRow>)}
       <div data-noswipe>
       <Content style={{ paddingBottom: 64 }}>
@@ -608,7 +638,6 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
         <div style={{ fontSize: 13, color: t.muted, lineHeight: 1.45, marginTop: 10 }}>
           {bank > 0 ? `Each clock counts down from the time bank${state.inc ? `, and ${state.inc / 1000} seconds come back after every turn` : ""}.` : "Each clock shows total thinking time so far."} Tap a name to hand them the turn, knock them out at 25 cards, or call the win.
         </div>
-        <Button t={t} variant="danger" onClick={() => setSheet("leave")} style={{ width: "100%", marginTop: 28 }}>Leave this table</Button>
       </Content>
       </div>
 
@@ -629,9 +658,9 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
           </div>
         </Sheet>
       )}
-      {sheet === "restart" && (
-        <ConfirmSheet t={t} title="Start a new game?" body="Clocks reset and everyone is back in. It starts with the next seat, for every phone at the table."
-          confirmLabel="New game" onConfirm={() => { act("rematch"); setSheet(null); }} onCancel={() => setSheet(null)} />
+      {sheet === "end" && (
+        <ConfirmSheet t={t} title="End this game?" body="It ends for everyone at the table, the invite link stops working, and you go back to the Uno page."
+          confirmLabel="End game" onConfirm={finish} onCancel={() => setSheet(null)} />
       )}
       {sheet === "leave" && (
         <ConfirmSheet t={t} title="Leave this table?" body="This phone stops following the clock. The others keep playing, and you can rejoin with the invite link."
