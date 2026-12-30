@@ -93,9 +93,48 @@ export function makeLiveId() {
   return "jdg" + Array.from(bytes, b => chars[b % chars.length]).join("");
 }
 
-export function liveLink(id) {
-  return `${window.location.origin}/?live=${id}`;
+// Signed snapshots: the scorer's phone keeps a private ECDSA key (saved in its own
+// judgement-state, never published). The share link carries only the public key
+// (`&k=`), and viewers drop any message that isn't signed by it. Knowing the link
+// lets someone watch, but not post a fake scoreboard.
+const ECDSA = { name: "ECDSA", namedCurve: "P-256" };
+const SIGN = { name: "ECDSA", hash: "SHA-256" };
+
+export async function makeLiveKey() {
+  const pair = await crypto.subtle.generateKey(ECDSA, true, ["sign", "verify"]);
+  return crypto.subtle.exportKey("jwk", pair.privateKey);
 }
+// Public key as a raw uncompressed point (0x04 || x || y), base64url: 87 characters.
+export function livePublicKey(jwk) {
+  const x = fromBase64Url(jwk.x), y = fromBase64Url(jwk.y);
+  return toBase64Url(Uint8Array.from([4, ...x, ...y]));
+}
+export async function signLive(jwk, payload) {
+  const key = await crypto.subtle.importKey("jwk", jwk, ECDSA, false, ["sign"]);
+  const sig = await crypto.subtle.sign(SIGN, key, new TextEncoder().encode(JSON.stringify(payload)));
+  return JSON.stringify({ ...payload, sig: toBase64Url(new Uint8Array(sig)) });
+}
+// Returns the payload when the signature checks out, else null.
+export async function verifyLive(pub, message) {
+  try {
+    const { sig, ...payload } = message;
+    if (typeof sig !== "string") return null;
+    const key = await crypto.subtle.importKey("raw", fromBase64Url(pub), ECDSA, false, ["verify"]);
+    const ok = await crypto.subtle.verify(SIGN, key, fromBase64Url(sig), new TextEncoder().encode(JSON.stringify(payload)));
+    return ok ? payload : null;
+  } catch { return null; }
+}
+
+export function liveLink(id, pub) {
+  return `${window.location.origin}/?live=${id}&k=${pub}`;
+}
+export const LIVE_KEY_PATTERN = /^[A-Za-z0-9_-]{87}$/;
+export const LIVE_KEY_FROM_URL = (() => {
+  try {
+    const k = new URLSearchParams(window.location.search).get("k");
+    return k && LIVE_KEY_PATTERN.test(k) ? k : null;
+  } catch { return null; }
+})();
 
 export function packLiveState(state, subPhase) {
   const n = state.playerCount;
@@ -110,7 +149,7 @@ export function packLiveState(state, subPhase) {
     bids: state.phase === "playing" && subPhase === "results" ? state.bids : [],
   };
   // Stay under ntfy's 4 KB message cap: very long games fall back to totals only.
-  if (new TextEncoder().encode(JSON.stringify(packed)).length > 3800) {
+  if (new TextEncoder().encode(JSON.stringify(packed)).length > 3600) { // leaves room for ts and the signature
     packed.scores = packed.scores.map(arr => [arr.reduce((a, b) => a + b, 0)]);
     packed.totalsOnly = true;
   }

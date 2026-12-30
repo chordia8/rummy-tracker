@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { loadJudgementState, loadJudgementRound, buildJudgementRounds, defaultJudgementState, JUDGEMENT_STORAGE_KEY, JUDGEMENT_ROUND_KEY, LIVE_RELAY, packLiveState, makeLiveId, makeGameId, savePastGame, deletePastGame, calcJudgementScore, withTiedRanks, JUDGEMENT_TRUMP_CYCLE } from "./logic";
+import { loadJudgementState, loadJudgementRound, buildJudgementRounds, defaultJudgementState, JUDGEMENT_STORAGE_KEY, JUDGEMENT_ROUND_KEY, LIVE_RELAY, packLiveState, makeLiveId, makeLiveKey, livePublicKey, liveLink, signLive, makeGameId, savePastGame, deletePastGame, calcJudgementScore, withTiedRanks, JUDGEMENT_TRUMP_CYCLE } from "./logic";
 import { LiveShareModal, JudgementNamesModal, JudgementBidCount, JudgementScoreboard, RoundStrip, TrumpBlock } from "./parts";
 import { JudgementPositionChart } from "./PositionChart";
 import { ReplayShareButton, JudgementReplay, JudgementPastGames } from "./Replay";
@@ -40,16 +40,16 @@ export function Judgement({ t, onBack }) {
   }, [state]);
 
   // Publish a snapshot to live viewers whenever the scoreboard changes (debounced).
-  const liveId = state.liveId;
+  const liveId = state.liveId, liveKey = state.liveKey;
   const livePayload = liveId ? JSON.stringify(packLiveState(state, subPhase)) : null;
   useEffect(() => {
-    if (!liveId) return;
+    if (!liveId || !liveKey) return;
     let cancelled = false;
     let retryTimer;
     const sendTimer = setTimeout(async () => {
       setLiveStatus("sending");
       try {
-        const body = JSON.stringify({ ...JSON.parse(livePayload), ts: Date.now() });
+        const body = await signLive(liveKey, { ...JSON.parse(livePayload), ts: Date.now() });
         const res = await fetch(`${LIVE_RELAY}/${liveId}`, { method: "POST", body });
         if (!res.ok) throw new Error(`relay ${res.status}`);
         if (!cancelled) setLiveStatus("ok");
@@ -61,14 +61,15 @@ export function Judgement({ t, onBack }) {
       }
     }, 600);
     return () => { cancelled = true; clearTimeout(sendTimer); clearTimeout(retryTimer); };
-  }, [liveId, livePayload, liveRetry]);
+  }, [liveId, liveKey, livePayload, liveRetry]);
 
   const openShare = () => {
-    if (!state.liveId) setState(s => ({ ...s, liveId: makeLiveId() }));
+    // Links from before signing existed have no key, so they get a fresh id and key.
+    if (!state.liveId || !state.liveKey) makeLiveKey().then(key => setState(s => ({ ...s, liveId: makeLiveId(), liveKey: key })));
     setShowShare(true);
   };
   const stopSharing = () => {
-    setState(s => ({ ...s, liveId: null }));
+    setState(s => ({ ...s, liveId: null, liveKey: null }));
     setLiveStatus("idle");
     setShowShare(false);
   };
@@ -110,6 +111,7 @@ export function Judgement({ t, onBack }) {
     fresh.playerCount = state.playerCount;
     fresh.names = state.names.slice(0, state.playerCount);
     fresh.roundConfig = state.roundConfig;
+    fresh.liveKey = state.liveKey;
     fresh.liveId = state.liveId; // viewers keep the same link across games
     setState(fresh);
     setShowRestart(false);
@@ -177,14 +179,14 @@ export function Judgement({ t, onBack }) {
     .map((name, i) => ({ name, i, key: i, total: totals[i] }))
     .sort((a, b) => b.total - a.total));
 
-  const liveOn = !!state.liveId;
+  const liveOn = !!state.liveId && !!state.liveKey;
   const liveButton = (
     <Button t={t} size="sm" icon={liveOn ? undefined : "live"} onClick={openShare} active={liveOn} style={{ flex: 1 }}>
       {liveOn && <Dot color={liveStatus === "error" ? t.red : t.green} />}Live
     </Button>
   );
-  const shareModal = showShare && state.liveId && (
-    <LiveShareModal t={t} id={state.liveId} status={liveStatus} onClose={() => setShowShare(false)} onStop={stopSharing} />
+  const shareModal = showShare && state.liveId && state.liveKey && (
+    <LiveShareModal t={t} link={liveLink(state.liveId, livePublicKey(state.liveKey))} status={liveStatus} onClose={() => setShowShare(false)} onStop={stopSharing} />
   );
   const namesModal = showNames && (
     <JudgementNamesModal t={t} names={players} onClose={() => setShowNames(false)}

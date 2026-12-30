@@ -12,7 +12,7 @@ import { JudgementLive } from "./games/judgement/Live";
 import { JudgementReplayLink } from "./games/judgement/Replay";
 import { UnoClock } from "./games/uno/UnoClock";
 import { useSwipeNav } from "./swipe";
-import { LIVE_ID_FROM_URL, REPLAY_CODE_FROM_URL } from "./games/judgement/logic";
+import { LIVE_ID_FROM_URL, LIVE_KEY_FROM_URL, REPLAY_CODE_FROM_URL } from "./games/judgement/logic";
 import { UNO_ID_FROM_URL } from "./games/uno/logic";
 
 // ─── ROOT APP ─────────────────────────────────────────────────────────────────
@@ -67,7 +67,7 @@ export default function App() {
       {screen === "game-canasta" && <CanastaRules t={t} onBack={home} />}
       {screen === "game-judgement" && <Judgement t={t} onBack={home} />}
       {screen === "game-uno" && <UnoClock t={t} onBack={home} />}
-      {screen === "live" && <JudgementLive t={t} id={LIVE_ID_FROM_URL} />}
+      {screen === "live" && <JudgementLive t={t} id={LIVE_ID_FROM_URL} pub={LIVE_KEY_FROM_URL} />}
       {screen === "replay-link" && (
         <JudgementReplayLink t={t} code={REPLAY_CODE_FROM_URL}
           onExit={() => { window.history.replaceState(null, "", "/"); document.title = "Aadesh's App"; setNav({ screen: "home", back: [], fwd: [] }); }} />
