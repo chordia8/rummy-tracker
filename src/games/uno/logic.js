@@ -63,6 +63,7 @@ export function isNewer(a, b) {
 // can't erase each other. Starting the game bumps `n`, which beats any lobby write.
 
 export const isLobby = s => s?.phase === "lobby";
+export const isEnded = s => s?.phase === "ended";
 
 export function lobbyEntry(s, cid, patch) {
   const now = Date.now();
@@ -153,6 +154,12 @@ export const unoActions = {
   // Host starts play from the lobby.
   start: (s, el, by) => ({ ...s, phase: "play", n: s.n + 1, ts: Date.now(), by }),
   pause: (s, el, by) => commit(s, el, { paused: !s.paused }, by),
+  // Host ends the table for everyone. The final state carries no names and the highest n
+  // there can be, so nothing a late or reconnecting phone sends can outrank it.
+  end: (s, el, by) => ({
+    v: 1, n: Number.MAX_SAFE_INTEGER, ts: Date.now(), by, phase: "ended", host: s.host,
+    names: ["", ""], out: [false, false], used: [0, 0], cur: 0, dir: 1, paused: false, over: null, bank: 0, inc: 0, turns: 0, first: 0,
+  }),
   // Same table, new game.
   rematch: (s, el, by) => {
     const first = (s.first + 1) % s.names.length;
