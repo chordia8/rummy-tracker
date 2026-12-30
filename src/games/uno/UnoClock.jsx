@@ -49,7 +49,11 @@ function useUnoTable(id, hostState) {
   const past = useRef([]);
   const [canUndo, setCanUndo] = useState(false);
   const [conn, setConn] = useState("connecting"); // connecting | live | lost
-  const [sync, setSync] = useState("ok"); // ok | sending | error
+  const [sync, setSync] = useState("ok"); // ok | error
+  const [problem, setProblem] = useState("");
+  // The indicator only changes after a signal has been missing for a few seconds,
+  // so a single dropped connection or failed request doesn't make it flicker.
+  const net = useRef({ sseOpen: false, lastGood: 0, errSince: 0, err: "" });
 
   const apply = useCallback(next => {
     if (!isValidUnoState(next) || !isNewer(next, stateRef.current)) return false;
@@ -66,14 +70,14 @@ function useUnoTable(id, hostState) {
   // Publish; if the network drops, keep retrying until a newer state supersedes this one.
   const post = useCallback(async s => {
     for (;;) {
-      setSync("sending");
       try {
         const res = await fetch(`${UNO_RELAY}/${id}`, { method: "POST", body: JSON.stringify(s) });
-        if (!res.ok) throw new Error(`relay ${res.status}`);
-        setSync("ok");
+        if (!res.ok) throw new Error(`relay answered ${res.status}`);
+        net.current.errSince = 0;
         return;
-      } catch {
-        setSync("error");
+      } catch (e) {
+        net.current.errSince ||= Date.now();
+        net.current.err = e?.message || "request failed";
         await new Promise(r => setTimeout(r, 2000));
         if (stateRef.current !== s) return;
       }
@@ -85,8 +89,8 @@ function useUnoTable(id, hostState) {
     const connect = () => {
       es?.close();
       es = new EventSource(`${UNO_RELAY}/${id}/sse?since=latest`);
-      es.onopen = () => setConn("live");
-      es.onerror = () => setConn("lost");
+      es.onopen = () => { net.current.sseOpen = true; };
+      es.onerror = () => { net.current.sseOpen = false; };
       es.onmessage = e => {
         try {
           const msg = JSON.parse(e.data);
@@ -95,9 +99,36 @@ function useUnoTable(id, hostState) {
       };
     };
     connect();
-    const onVisible = () => { if (document.visibilityState === "visible") connect(); };
+    // Backup: also ask for the latest state every few seconds, in case the stream
+    // is cut by the network or the phone sleeping. Whichever arrives first wins.
+    const poll = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch(`${UNO_RELAY}/${id}/json?poll=1&since=latest`);
+        if (!res.ok) throw new Error(`relay answered ${res.status}`);
+        net.current.lastGood = Date.now();
+        for (const line of (await res.text()).split("\n")) {
+          if (!line.trim()) continue;
+          try {
+            const msg = JSON.parse(line);
+            if (msg.event === "message") apply(JSON.parse(msg.message));
+          } catch { /* not a table state */ }
+        }
+      } catch (e) { net.current.err ||= e?.message || ""; }
+    };
+    const pollTimer = setInterval(poll, 2500);
+    const tick = setInterval(() => {
+      const n = net.current, at = Date.now();
+      if (n.sseOpen) n.lastGood = at;
+      setConn(c => (n.lastGood === 0 ? (at - startedAt > 6000 ? "lost" : c) : at - n.lastGood < 6000 ? "live" : "lost"));
+      const bad = n.errSince > 0 && at - n.errSince > 5000;
+      setSync(bad ? "error" : "ok");
+      setProblem(bad ? n.err : "");
+    }, 1000);
+    const startedAt = Date.now();
+    const onVisible = () => { if (document.visibilityState === "visible") { connect(); poll(); } };
     document.addEventListener("visibilitychange", onVisible);
-    return () => { es?.close(); document.removeEventListener("visibilitychange", onVisible); };
+    return () => { es?.close(); clearInterval(pollTimer); clearInterval(tick); document.removeEventListener("visibilitychange", onVisible); };
   }, [id, apply]);
 
   useEffect(() => { if (hostState) post(hostState); }, [hostState, post]);
@@ -117,7 +148,7 @@ function useUnoTable(id, hostState) {
     if (apply(next)) { past.current.pop(); setCanUndo(past.current.length > 0); post(next); }
   }, [apply, post]);
 
-  return { state, turnAt, conn, sync, canUndo, act, undo };
+  return { state, turnAt, conn, sync, problem, canUndo, act, undo };
 }
 
 // ── Screen ──
@@ -173,7 +204,7 @@ function UnoSetup({ t, onBack, onStart }) {
 }
 
 function UnoTable({ t, id, hostState, onBack, onLeave }) {
-  const { state, turnAt, conn, sync, canUndo, act, undo } = useUnoTable(id, hostState);
+  const { state, turnAt, conn, sync, problem, canUndo, act, undo } = useUnoTable(id, hostState);
   const [me, setMeState] = useState(() => loadUnoSaved()?.me ?? null);
   const [now, setNow] = useState(() => Date.now());
   const [sheet, setSheet] = useState(null); // "invite" | { seat } | "restart" | "leave"
@@ -230,6 +261,7 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
         <Dot color={sync === "error" ? t.red : live.dot} />{sync === "error" ? "Offline" : live.label}
       </span>}>
       {extra}
+      {sync === "error" && <div style={{ fontSize: 13, color: t.red, marginTop: 8 }}>Can't reach the relay{problem ? `: ${problem}` : ""}. Retrying.</div>}
     </TopBar>
   );
 

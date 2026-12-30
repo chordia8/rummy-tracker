@@ -4,15 +4,21 @@ import { createContext, useContext } from "react";
 export const ThemeContext = createContext({ dark: false, toggle: () => {} });
 export const useThemeToggle = () => useContext(ThemeContext);
 
-// Remembered on this phone; first visit follows the system setting.
+// Follows the phone's light/dark setting. The toggle only overrides it until the
+// app is closed (sessionStorage), so a past tap can never pin the app to one mode.
 const THEME_KEY = "app-theme";
+export const systemDark = () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 export function loadDarkMode() {
   try {
-    const saved = localStorage.getItem(THEME_KEY);
+    localStorage.removeItem(THEME_KEY); // older versions saved the choice forever
+    const saved = sessionStorage.getItem(THEME_KEY);
     if (saved === "dark" || saved === "light") return saved === "dark";
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-  } catch { return false; }
+  } catch { /* storage blocked */ }
+  return systemDark();
 }
 export function saveDarkMode(dark) {
-  try { localStorage.setItem(THEME_KEY, dark ? "dark" : "light"); } catch { /* private mode */ }
+  try { sessionStorage.setItem(THEME_KEY, dark ? "dark" : "light"); } catch { /* private mode */ }
+}
+export function clearDarkMode() {
+  try { sessionStorage.removeItem(THEME_KEY); } catch { /* private mode */ }
 }
