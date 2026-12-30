@@ -29,12 +29,13 @@ export function makeUnoId() {
 export const unoLink = id => `${window.location.origin}/?clock=${id}`;
 export const makeClientId = () => Math.random().toString(36).slice(2, 8);
 
-export function newUnoTable({ names, first = 0, bankMin = 0 }) {
+export function newUnoTable({ names, first = 0, bankMin = 0, incSec = 0 }) {
   return {
     v: 1, n: 1, ts: Date.now(), by: "",
     names, out: names.map(() => false), used: names.map(() => 0),
     cur: first, dir: 1, paused: false, over: null,
     bank: bankMin * 60000, // 0 = count up, else each player's time bank
+    inc: bankMin > 0 ? incSec * 1000 : 0, // added back to the bank each time a turn ends
     turns: 0, first,
   };
 }
@@ -76,19 +77,27 @@ function commit(s, el, patch, by) {
   return next;
 }
 
+// Increment: finishing a turn gives that player's bank a few seconds back.
+const withInc = (s, next) => {
+  if (!s.inc || s.paused || s.over != null) return next;
+  const used = next.used.slice();
+  used[s.cur] -= s.inc;
+  return { ...next, used };
+};
+
 export const unoActions = {
   // Done: next player in the direction of play.
-  pass: (s, el, by) => commit(s, el, { cur: stepFrom(s, s.cur, 1), turns: s.turns + 1 }, by),
+  pass: (s, el, by) => withInc(s, commit(s, el, { cur: stepFrom(s, s.cur, 1), turns: s.turns + 1 }, by)),
   // Reverse: flip direction. With two players left it acts as a skip (same player again).
   reverse: (s, el, by) => {
     const dir = -s.dir;
     const cur = activeCount(s) === 2 ? s.cur : stepFrom(s, s.cur, 1, dir);
-    return commit(s, el, { dir, cur, turns: s.turns + 1 }, by);
+    return withInc(s, commit(s, el, { dir, cur, turns: s.turns + 1 }, by));
   },
   // Skip: the next player loses their turn.
-  skip: (s, el, by) => commit(s, el, { cur: stepFrom(s, s.cur, 2), turns: s.turns + 1 }, by),
+  skip: (s, el, by) => withInc(s, commit(s, el, { cur: stepFrom(s, s.cur, 2), turns: s.turns + 1 }, by)),
   // Skip everyone: it comes straight back to you.
-  again: (s, el, by) => commit(s, el, { turns: s.turns + 1 }, by),
+  again: (s, el, by) => withInc(s, commit(s, el, { turns: s.turns + 1 }, by)),
   // Hand any seat the turn (fixes mistakes, or after someone draws out of order).
   setTurn: (s, el, by, i) => commit(s, el, { cur: i }, by),
   // Mercy rule: 25 cards and you are out. If it was their turn, play moves on.
