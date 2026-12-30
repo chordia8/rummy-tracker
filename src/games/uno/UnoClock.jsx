@@ -3,7 +3,7 @@ import { display, num, inputStyle, RADIUS } from "../../theme";
 import { Screen, Content, TopBar, ActionRow, Button, Group, Row, SectionTitle, Sheet, SheetTitle, ConfirmSheet, Segmented, NumberPicker, Dot, Icon } from "../../ui";
 import { PlayerSetup } from "../shared";
 import {
-  UNO_RELAY, UNO_MAX_PLAYERS, makeUnoId, unoLink, makeClientId, newUnoTable, isValidUnoState, isNewer,
+  UNO_RELAY, UNO_WS, UNO_MAX_PLAYERS, makeUnoId, unoLink, makeClientId, newUnoTable, isValidUnoState, isNewer,
   unoActions, nextUp, formatClock, loadUnoSaved, writeUnoSaved, clearUnoSaved,
 } from "./logic";
 
@@ -47,6 +47,7 @@ function useUnoTable(id, hostState) {
   const [turnAt, setTurnAt] = useState(() => turnStartRef.current);
   const by = useRef(makeClientId());
   const past = useRef([]);
+  const wsRef = useRef(null);
   const [canUndo, setCanUndo] = useState(false);
   const [conn, setConn] = useState("connecting"); // connecting | live | lost
   const [sync, setSync] = useState("ok"); // ok | error
@@ -71,14 +72,19 @@ function useUnoTable(id, hostState) {
   const post = useCallback(async s => {
     for (let tries = 0; ; tries++) {
       try {
-        const res = await fetch(`${UNO_RELAY}/${id}`, { method: "POST", body: JSON.stringify(s) });
-        if (!res.ok) throw new Error(`relay answered ${res.status}`);
+        if (UNO_WS) {
+          if (wsRef.current?.readyState !== 1) throw new Error("not connected to the table");
+          wsRef.current.send(JSON.stringify(s));
+        } else {
+          const res = await fetch(`${UNO_RELAY}/${id}`, { method: "POST", body: JSON.stringify(s) });
+          if (!res.ok) throw new Error(`relay answered ${res.status}`);
+        }
         net.current.errSince = 0;
         return;
       } catch (e) {
         net.current.errSince ||= Date.now();
         net.current.err = e?.message || "request failed";
-        await new Promise(r => setTimeout(r, Math.min(2000 * 2 ** tries, 20000)));
+        await new Promise(r => setTimeout(r, Math.min((UNO_WS ? 700 : 2000) * 2 ** tries, 20000)));
         if (stateRef.current !== s) return;
       }
     }
@@ -89,6 +95,49 @@ function useUnoTable(id, hostState) {
   // the live stream carries everything, and polling is only a slow fallback while
   // the stream is down. Reconnects back off instead of retrying every few seconds.
   useEffect(() => {
+    if (!UNO_WS) return;
+    // Own relay: one WebSocket per phone. No request limits, so reconnect quickly;
+    // a ping every 10s catches half-dead connections (phone slept, Wi-Fi switched).
+    let ws = null, retry = null, beat = null, failures = 0, lastHeard = 0, dead = false;
+    const connect = () => {
+      clearTimeout(retry);
+      ws?.close();
+      const sock = new WebSocket(`${UNO_WS}/t/${id}`);
+      ws = wsRef.current = sock;
+      sock.onopen = () => {
+        net.current.sseOpen = true; failures = 0; lastHeard = Date.now();
+        const mine = stateRef.current;
+        if (mine && mine.by === by.current) sock.send(JSON.stringify(mine)); // in case the last tap never arrived
+      };
+      sock.onmessage = e => {
+        lastHeard = Date.now();
+        if (e.data === "pong") return;
+        try { apply(JSON.parse(e.data)); } catch { /* not a table state */ }
+      };
+      sock.onclose = () => {
+        if (sock !== ws) return;
+        net.current.sseOpen = false;
+        if (!dead) retry = setTimeout(connect, Math.min(500 * 2 ** failures++, 8000) + Math.random() * 300);
+      };
+      sock.onerror = () => { net.current.err ||= "connection failed"; };
+    };
+    connect();
+    beat = setInterval(() => {
+      if (ws?.readyState === 1) {
+        if (Date.now() - lastHeard > 25000) ws.close();
+        else ws.send("ping");
+      }
+    }, 10000);
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (ws?.readyState !== 1 || Date.now() - lastHeard > 25000) { failures = 0; connect(); }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { dead = true; clearTimeout(retry); clearInterval(beat); ws?.close(); document.removeEventListener("visibilitychange", onVisible); };
+  }, [id, apply]);
+
+  useEffect(() => {
+    if (UNO_WS) return;
     let es = null, retry = null, failures = 0, dead = false;
     const handle = line => {
       try {
@@ -117,21 +166,29 @@ function useUnoTable(id, hostState) {
         (await res.text()).split("\n").forEach(line => line.trim() && handle(line));
       } catch (e) { net.current.err ||= e?.message || ""; }
     };
-    const startedAt = Date.now();
     let downFor = 0;
     const tick = setInterval(() => {
-      const n = net.current, at = Date.now();
-      if (n.sseOpen) { n.lastGood = at; downFor = 0; } else downFor++;
+      downFor = net.current.sseOpen ? 0 : downFor + 1;
       if (downFor > 0 && downFor % 15 === 0 && document.visibilityState === "visible") poll(); // every 15s while the stream is down
-      setConn(c => (n.lastGood === 0 ? (at - startedAt > 8000 ? "lost" : c) : at - n.lastGood < 8000 ? "live" : "lost"));
-      const bad = n.errSince > 0 && at - n.errSince > 5000;
-      setSync(bad ? "error" : "ok");
-      setProblem(bad ? n.err : "");
     }, 1000);
     const onVisible = () => { if (document.visibilityState === "visible" && !net.current.sseOpen) { failures = 0; connect(); poll(); } };
     document.addEventListener("visibilitychange", onVisible);
     return () => { dead = true; clearTimeout(retry); es?.close(); clearInterval(tick); document.removeEventListener("visibilitychange", onVisible); };
   }, [id, apply]);
+
+  // Connection light: only changes after a signal has been missing for a few seconds.
+  useEffect(() => {
+    const startedAt = Date.now();
+    const tick = setInterval(() => {
+      const n = net.current, at = Date.now();
+      if (n.sseOpen) n.lastGood = at;
+      setConn(c => (n.lastGood === 0 ? (at - startedAt > 8000 ? "lost" : c) : at - n.lastGood < 8000 ? "live" : "lost"));
+      const bad = n.errSince > 0 && at - n.errSince > 5000;
+      setSync(bad ? "error" : "ok");
+      setProblem(bad ? n.err : "");
+    }, 1000);
+    return () => clearInterval(tick);
+  }, []);
 
   useEffect(() => { if (hostState) post(hostState); }, [hostState, post]);
 
