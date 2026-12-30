@@ -207,7 +207,7 @@ export function SectionTitle({ t, children, right, style }) {
 // ── Pickers ──
 
 // Numbers on little portrait cards (player count, hand size).
-export function NumberPicker({ t, values, value, onChange, label }) {
+export function NumberPicker({ t, values, value, onChange, label, extra }) {
   return (
     <div role="radiogroup" aria-label={label} style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
       {values.map(n => {
@@ -220,6 +220,7 @@ export function NumberPicker({ t, values, value, onChange, label }) {
           }}>{n}</button>
         );
       })}
+      {extra}
     </div>
   );
 }

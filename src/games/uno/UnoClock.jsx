@@ -257,6 +257,55 @@ export function UnoClock({ t, onBack }) {
     onLeave={() => { clearUnoSaved(); setHostState(null); setSaved(null); }} />;
 }
 
+// Minus, value, plus: one tidy row for a small range.
+function Stepper({ t, value, min, max, onChange, label }) {
+  const btn = (sign, disabled, next) => (
+    <button type="button" className="press" aria-label={`${sign === "−" ? "Fewer" : "More"} (${label})`} disabled={disabled} onClick={() => onChange(next)} style={{
+      width: 64, height: 56, border: "none", background: "transparent", color: disabled ? t.lineStrong : t.blue, fontSize: 30, fontWeight: 600,
+      cursor: disabled ? "default" : "pointer", fontFamily: "inherit", padding: 0,
+    }}>{sign}</button>
+  );
+  return (
+    <div role="group" aria-label={label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: t.card, border: `1px solid ${t.line}`, borderRadius: RADIUS.card }}>
+      {btn("−", value <= min, value - 1)}
+      <span aria-live="polite" style={{ ...display(34), ...num, color: t.ink }}>{value}</span>
+      {btn("+", value >= max, value + 1)}
+    </div>
+  );
+}
+
+// The usual choices as chips, plus Custom for anything else.
+function PickWithCustom({ t, values, value, onChange, label, unit, min, max }) {
+  const [custom, setCustom] = useState(() => !values.includes(value));
+  const [text, setText] = useState(String(value));
+  const on = custom || !values.includes(value);
+  const commit = raw => {
+    const n = Math.min(max, Math.max(min, Number(raw) || min));
+    setText(String(n));
+    onChange(n);
+  };
+  return (
+    <>
+      <NumberPicker t={t} label={label} values={values} value={on ? null : value} onChange={v => { setCustom(false); onChange(v); }}
+        extra={
+          <button type="button" role="radio" aria-checked={on} className="press" onClick={() => { setCustom(true); setText(String(value)); }} style={{
+            height: 52, padding: "0 14px", borderRadius: 7, cursor: "pointer", fontFamily: "inherit", fontSize: 15, fontWeight: 650,
+            border: `1px solid ${on ? t.blue : t.lineStrong}`, background: on ? t.blue : t.card, color: on ? t.onBlue : t.ink,
+          }}>Custom</button>
+        } />
+      {on && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
+          <input type="search" inputMode="numeric" autoComplete="off" aria-label={`${label}, custom`} value={text}
+            onChange={e => { const d = e.target.value.replace(/\D/g, "").slice(0, 3); setText(d); const n = Number(d); if (d && n >= min && n <= max) onChange(n); }}
+            onBlur={() => commit(text)}
+            style={{ ...inputStyle(t), width: 96, textAlign: "center", fontSize: 18 }} />
+          <span style={{ fontSize: 14, color: t.muted }}>{unit}, {min} to {max}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
 function UnoSetup({ t, onBack, onStart, host }) {
   const [count, setCount] = useState(4);
   const [names, setNames] = useState([]);
@@ -271,7 +320,7 @@ function UnoSetup({ t, onBack, onStart, host }) {
   return (
     <Screen t={t}>
       <TopBar t={t} onBack={onBack} title="Uno No Mercy" subtitle="Synced turn clock, one phone each" />
-      <Content>
+      <Content style={{ paddingBottom: 64 }}>
         <div style={{ fontSize: 15, color: t.body, lineHeight: 1.5, marginBottom: 4 }}>
           Enter the names in seating order, going the way play starts. You'll get a link to send around; everyone opens it, picks their name and taps Ready, then you start the game.
         </div>
@@ -281,12 +330,13 @@ function UnoSetup({ t, onBack, onStart, host }) {
         {mode === "bank" && (
           <div style={{ marginTop: 12, marginBottom: 20 }}>
             <div style={{ fontSize: 14, color: t.muted, marginBottom: 8 }}>Minutes each player starts with</div>
-            <NumberPicker t={t} label="Minutes per player" values={[2, 3, 5, 8, 10, 15]} value={bank} onChange={setBank} />
+            <PickWithCustom t={t} label="Minutes per player" values={[2, 3, 5, 10, 15]} value={bank} onChange={setBank} unit="minutes" min={1} max={180} />
             <div style={{ fontSize: 14, color: t.muted, margin: "16px 0 8px" }}>Increment, seconds added back after each turn (0 for none)</div>
-            <NumberPicker t={t} label="Increment in seconds" values={[0, 2, 3, 5, 10, 15]} value={inc} onChange={setInc} />
+            <PickWithCustom t={t} label="Increment in seconds" values={[0, 3, 5, 10, 15]} value={inc} onChange={setInc} unit="seconds" min={0} max={120} />
           </div>
         )}
-        <PlayerSetup t={t} counts={Array.from({ length: UNO_MAX_PLAYERS - 1 }, (_, i) => i + 2)} playerCount={count} setPlayerCount={setCount}
+        <PlayerSetup t={t} counts={[]} playerCount={count} setPlayerCount={setCount}
+          countPicker={<Stepper t={t} label="Number of players" value={count} min={2} max={UNO_MAX_PLAYERS} onChange={setCount} />}
           names={names} onNameChange={(i, v) => setNames(n => { const a = n.slice(); a[i] = v; return a; })}
           placeholder={i => `Player ${i + 1}`} onStart={start} startLabel="Create table" />
       </Content>
@@ -477,7 +527,7 @@ function UnoTable({ t, id, hostState, onBack, onLeave }) {
           <Button t={t} size="sm" variant="danger" icon="restart" onClick={() => setSheet("restart")} style={{ flex: 1 }}>Restart</Button>
         </ActionRow>)}
       <div data-noswipe>
-      <Content>
+      <Content style={{ paddingBottom: 64 }}>
         {me == null && (
           <>
             <SectionTitle t={t} style={{ marginTop: 4 }}>Which seat is yours?</SectionTitle>

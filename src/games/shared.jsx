@@ -20,11 +20,11 @@ export function GameHeader({ t, onBack, title, subtitle, right, inGame, showRule
   );
 }
 
-export function PlayerSetup({ t, counts, playerCount, setPlayerCount, names, onNameChange, placeholder, onStart, startLabel = "Start game" }) {
+export function PlayerSetup({ t, counts, playerCount, setPlayerCount, names, onNameChange, placeholder, onStart, startLabel = "Start game", countPicker }) {
   return (
     <>
       <SectionTitle t={t} style={{ marginTop: 8 }}>Players</SectionTitle>
-      <NumberPicker t={t} label="Number of players" values={counts} value={playerCount} onChange={setPlayerCount} />
+      {countPicker || <NumberPicker t={t} label="Number of players" values={counts} value={playerCount} onChange={setPlayerCount} />}
       <SectionTitle t={t}>Names</SectionTitle>
       <Group t={t}>
         {Array.from({ length: playerCount }).map((_, i) => (
