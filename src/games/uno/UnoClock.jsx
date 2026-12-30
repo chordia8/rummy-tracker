@@ -174,7 +174,7 @@ export function UnoClock({ t, onBack }) {
 function UnoSetup({ t, onBack, onStart }) {
   const [count, setCount] = useState(4);
   const [names, setNames] = useState([]);
-  const [mode, setMode] = useState("up");
+  const [mode, setMode] = useState("bank");
   const [bank, setBank] = useState(5);
   const nameAt = i => (names[i] || "").trim() || `Player ${i + 1}`;
   const start = () => {
@@ -190,7 +190,7 @@ function UnoSetup({ t, onBack, onStart }) {
         </div>
         <SectionTitle t={t}>Clock</SectionTitle>
         <Segmented t={t} label="Clock style" value={mode} onChange={setMode}
-          options={[{ value: "up", label: "Count up" }, { value: "bank", label: "Time bank" }]} />
+          options={[{ value: "bank", label: "Time bank" }, { value: "up", label: "Count up" }]} />
         {mode === "bank" && (
           <div style={{ marginTop: 12 }}>
             <div style={{ fontSize: 14, color: t.muted, marginBottom: 8 }}>Minutes each player starts with</div>
