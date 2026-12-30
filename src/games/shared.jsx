@@ -20,7 +20,7 @@ export function GameHeader({ t, onBack, title, subtitle, right, inGame, showRule
   );
 }
 
-export function PlayerSetup({ t, counts, playerCount, setPlayerCount, names, onNameChange, placeholder, onStart }) {
+export function PlayerSetup({ t, counts, playerCount, setPlayerCount, names, onNameChange, placeholder, onStart, startLabel = "Start game" }) {
   return (
     <>
       <SectionTitle t={t} style={{ marginTop: 8 }}>Players</SectionTitle>
@@ -36,7 +36,7 @@ export function PlayerSetup({ t, counts, playerCount, setPlayerCount, names, onN
           </Row>
         ))}
       </Group>
-      <Button t={t} variant="primary" onClick={onStart} style={{ width: "100%", marginTop: 20 }}>Start game</Button>
+      <Button t={t} variant="primary" onClick={onStart} style={{ width: "100%", marginTop: 20 }}>{startLabel}</Button>
     </>
   );
 }
