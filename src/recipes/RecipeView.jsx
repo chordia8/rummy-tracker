@@ -245,38 +245,27 @@ export function RecipeView({ t, onBack, recipe }) {
   const [servings, setServings] = useState(baseServings);
   const scale = servings / baseServings;
 
-  // Scale a quantity string like "1 cup", "2 tbsp", "½", "3", "1 package" etc.
-  const scaleAmount = (str) => {
-    if (scale === 1) return str;
-    const fracMap = { "¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 0.333, "⅔": 0.667, "⅛": 0.125 };
-    const match = str.match(/^(\d+)?\s*([¼½¾⅓⅔⅛])?(.*)$/);
-    if (match) {
-      const whole = match[1] ? parseInt(match[1]) : 0;
-      const frac = match[2] ? fracMap[match[2]] : 0;
-      const rest = match[3] || "";
-      if (whole > 0 || frac > 0) {
-        const n = (whole + frac) * scale;
-        let formatted;
-        if (Number.isInteger(n)) formatted = String(n);
-        else if (Math.abs(n - Math.round(n * 4) / 4) < 0.01) {
-          const rounded = Math.round(n * 4) / 4;
-          const w = Math.floor(rounded);
-          const f = rounded - w;
-          const fracOut = { 0.25: "¼", 0.5: "½", 0.75: "¾", 0.333: "⅓", 0.667: "⅔" }[Math.round(f * 12) / 12] || "";
-          formatted = (w > 0 ? String(w) : "") + fracOut;
-          if (!formatted) formatted = rounded.toFixed(1);
-        } else {
-          formatted = (Math.round(n * 4) / 4).toFixed(1).replace(/\.0$/, "");
-        }
-        return formatted + rest;
-      }
-    }
-    return str;
+  // Scale the leading quantity of an ingredient ("1½ cups", "3 garlic cloves", "½ tsp"), leaving the rest untouched
+  const FRACS = { "¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125 };
+  const FRAC_OUT = [[0.125, "⅛"], [0.25, "¼"], [1 / 3, "⅓"], [0.5, "½"], [2 / 3, "⅔"], [0.75, "¾"]];
+  const formatAmount = (n) => {
+    const w = Math.floor(n + 1e-9);
+    const f = n - w;
+    if (f < 0.06) return String(w);
+    let best = null;
+    for (const [v, ch] of FRAC_OUT) if (!best || Math.abs(f - v) < Math.abs(f - best[0])) best = [v, ch];
+    if (Math.abs(f - best[0]) < 0.06) return (w > 0 ? String(w) : "") + best[1];
+    if (f > 0.94) return String(w + 1);
+    return String(Math.round(n * 10) / 10);
   };
-
   const scaleIngredient = (ingredient) => {
     if (scale === 1) return ingredient;
-    return ingredient.replace(/^[\d¼½¾⅓⅔⅛][^\w]*/, (match) => scaleAmount(match));
+    const m = ingredient.match(/^(\d+(?:\.\d+)?)?([¼½¾⅓⅔⅛])?/);
+    if (!m || (!m[1] && !m[2])) return ingredient;
+    const rest = ingredient.slice(m[0].length);
+    if (/^\s*[–-]\s*\d/.test(rest)) return ingredient; // ranges like 2–4 stay as written
+    const n = ((m[1] ? parseFloat(m[1]) : 0) + (m[2] ? FRACS[m[2]] : 0)) * scale;
+    return formatAmount(n) + rest;
   };
 
   // All steps expanded by default
