@@ -129,9 +129,77 @@ export class Table extends DurableObject {
   }
 }
 
+// ─── Judgement live scores ───────────────────────────────────────────────────
+// One Board per (live id, scorer public key). The scorer POSTs signed snapshots to
+// /j/<id>?k=<public key>; viewers open a WebSocket on the same path and receive the
+// newest one. The relay checks the ECDSA signature against the key in the link, so
+// only the scorer's phone can write (viewers verify again). Boards expire 24h after
+// the last write.
+const JID = /^jdg[a-z0-9]{12,32}$/;
+const JKEY = /^[A-Za-z0-9_-]{87}$/;
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "content-type" };
+
+const b64u = text => {
+  const b64 = text.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+};
+
+async function signedBy(pub, message) {
+  try {
+    const { sig, ...payload } = message;
+    if (typeof sig !== "string") return false;
+    const key = await crypto.subtle.importKey("raw", b64u(pub), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, b64u(sig), new TextEncoder().encode(JSON.stringify(payload)));
+  } catch { return false; }
+}
+
+export class Board extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  async fetch(request) {
+    const pub = new URL(request.url).searchParams.get("k");
+    if (request.method === "POST") {
+      const body = await request.text();
+      if (body.length > MAX_BYTES) return new Response("Too large", { status: 413, headers: CORS });
+      let next;
+      try { next = JSON.parse(body); } catch { return new Response("Bad JSON", { status: 400, headers: CORS }); }
+      if (!next || next.v !== 1 || !Number.isFinite(next.ts)) return new Response("Bad snapshot", { status: 400, headers: CORS });
+      if (!(await signedBy(pub, next))) return new Response("Bad signature", { status: 403, headers: CORS });
+      const raw = await this.ctx.storage.get("state");
+      if (raw && !(next.ts > JSON.parse(raw).ts)) return new Response(null, { status: 204, headers: CORS });
+      await this.ctx.storage.put("state", body);
+      await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+      for (const peer of this.ctx.getWebSockets()) { try { peer.send(body); } catch { /* closing */ } }
+      return new Response(null, { status: 204, headers: CORS });
+    }
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1]);
+    const raw = await this.ctx.storage.get("state");
+    if (raw) pair[1].send(raw);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  async alarm() { await this.ctx.storage.deleteAll(); }
+
+  async webSocketMessage() { /* viewers only listen */ }
+  async webSocketClose(ws, code) { try { ws.close(code === 1005 ? 1000 : code); } catch { /* already closed */ } }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const j = url.pathname.match(/^\/j\/([a-z0-9]+)$/);
+    if (j) {
+      const pub = url.searchParams.get("k");
+      if (!JID.test(j[1]) || !pub || !JKEY.test(pub)) return new Response("Judgement live relay", { status: 404 });
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+      if (request.method !== "POST" && request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
+      return env.BOARD.get(env.BOARD.idFromName(`${j[1]}.${pub}`)).fetch(request);
+    }
     const m = url.pathname.match(/^\/t\/([a-z0-9]+)$/);
     if (!m || !ID.test(m[1])) return new Response("Uno clock relay", { status: 404 });
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });

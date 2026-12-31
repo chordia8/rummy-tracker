@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { LIVE_RELAY, verifyLive, buildJudgementRounds, JUDGEMENT_TRUMP_CYCLE, withTiedRanks } from "./logic";
+import { liveSocketUrl, verifyLive, buildJudgementRounds, JUDGEMENT_TRUMP_CYCLE, withTiedRanks } from "./logic";
 import { JudgementBidCount, JudgementScoreboard, RoundStrip, TrumpBlock } from "./parts";
 import { JudgementPositionChart } from "./PositionChart";
 import { num } from "../../theme";
@@ -15,19 +15,31 @@ export function JudgementLive({ t, id, pub }) {
   useEffect(() => {
     if (!pub) return; // links from before signing: nothing to trust
     document.title = "Judgement · Live Scores";
-    let es = null;
+    let ws = null;
+    let ping = null;
+    let retry = null;
+    let closed = false;
     let latestTs = 0;
     const connect = () => {
-      if (es) es.close();
-      es = new EventSource(`${LIVE_RELAY}/${id}/sse?since=all`);
-      es.onopen = () => setConn("live");
-      es.onerror = () => setConn("lost");
-      es.onmessage = async (e) => {
+      clearInterval(ping);
+      clearTimeout(retry);
+      if (ws) { ws.onclose = null; ws.close(); }
+      ws = new WebSocket(liveSocketUrl(id, pub));
+      ws.onopen = () => {
+        setConn("live");
+        ping = setInterval(() => { try { ws.send("ping"); } catch { /* reconnects on close */ } }, 10000);
+      };
+      ws.onclose = () => {
+        clearInterval(ping);
+        if (closed) return;
+        setConn("lost");
+        retry = setTimeout(connect, 2000);
+      };
+      ws.onmessage = async (e) => {
         try {
-          const msg = JSON.parse(e.data);
-          if (msg.event !== "message") return;
+          if (e.data === "pong") return;
           // Only snapshots signed by the scorer's key count; anything else is dropped.
-          const d = await verifyLive(pub, JSON.parse(msg.message));
+          const d = await verifyLive(pub, JSON.parse(e.data));
           if (d?.v !== 1 || !(d.ts > latestTs)) return;
           latestTs = d.ts;
           setData(d);
@@ -38,7 +50,13 @@ export function JudgementLive({ t, id, pub }) {
     // iOS Safari drops the connection while the phone sleeps; reopen it on return.
     const onVisible = () => { if (document.visibilityState === "visible") connect(); };
     document.addEventListener("visibilitychange", onVisible);
-    return () => { es?.close(); document.removeEventListener("visibilitychange", onVisible); };
+    return () => {
+      closed = true;
+      clearInterval(ping);
+      clearTimeout(retry);
+      if (ws) { ws.onclose = null; ws.close(); }
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [id, pub]);
 
   const rounds = data ? buildJudgementRounds(data.cfg || {}) : [];

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { loadJudgementState, loadJudgementRound, buildJudgementRounds, defaultJudgementState, JUDGEMENT_STORAGE_KEY, JUDGEMENT_ROUND_KEY, LIVE_RELAY, packLiveState, makeLiveId, makeLiveKey, livePublicKey, liveLink, signLive, makeGameId, savePastGame, deletePastGame, calcJudgementScore, withTiedRanks, JUDGEMENT_TRUMP_CYCLE } from "./logic";
+import { loadJudgementState, loadJudgementRound, buildJudgementRounds, defaultJudgementState, JUDGEMENT_STORAGE_KEY, JUDGEMENT_ROUND_KEY, liveHttpUrl, packLiveState, makeLiveId, makeLiveKey, livePublicKey, liveLink, signLive, makeGameId, savePastGame, deletePastGame, calcJudgementScore, withTiedRanks, JUDGEMENT_TRUMP_CYCLE } from "./logic";
 import { LiveShareModal, JudgementNamesModal, JudgementBidCount, JudgementScoreboard, RoundStrip, TrumpBlock } from "./parts";
 import { JudgementPositionChart } from "./PositionChart";
 import { ReplayShareButton, JudgementReplay, JudgementPastGames } from "./Replay";
@@ -50,7 +50,7 @@ export function Judgement({ t, onBack }) {
       setLiveStatus("sending");
       try {
         const body = await signLive(liveKey, { ...JSON.parse(livePayload), ts: Date.now() });
-        const res = await fetch(`${LIVE_RELAY}/${liveId}`, { method: "POST", body });
+        const res = await fetch(liveHttpUrl(liveId, livePublicKey(liveKey)), { method: "POST", body });
         if (!res.ok) throw new Error(`relay ${res.status}`);
         if (!cancelled) setLiveStatus("ok");
       } catch {
