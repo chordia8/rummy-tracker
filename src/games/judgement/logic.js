@@ -79,12 +79,15 @@ export const JUDGEMENT_TRUMP_CYCLE = [
 ];
 
 // ─── JUDGEMENT LIVE SCORES ────────────────────────────────────────────────────
-// The scorer's phone publishes a snapshot to a random ntfy.sh topic (free public
-// relay, no account). Viewers open /?live=<topic> and receive updates over SSE.
-// ntfy.sh keeps messages for 12h, caps each at 4,096 bytes, and may replay them
-// out of order, so every snapshot carries `ts` and viewers keep only the newest.
+// The scorer's phone POSTs signed snapshots to our own relay (Cloudflare Worker
+// `uno-clock-relay`, see /relay); viewers open /?live=<id>&k=<key> and receive updates
+// over a WebSocket. The relay keeps the newest snapshot for 24h and rejects anything
+// not signed by the key in the link. Snapshots are capped at 4,096 bytes, and every
+// one carries `ts` so viewers keep only the newest.
 
-export const LIVE_RELAY = "https://ntfy.sh";
+const LIVE_HOST = "uno-clock-relay.chordia8.workers.dev";
+export const liveHttpUrl = (id, pub) => `https://${LIVE_HOST}/j/${id}?k=${pub}`;
+export const liveSocketUrl = (id, pub) => `wss://${LIVE_HOST}/j/${id}?k=${pub}`;
 export const LIVE_ID_PATTERN = /^jdg[a-z0-9]{12,32}$/;
 
 export function makeLiveId() {
@@ -148,7 +151,7 @@ export function packLiveState(state, subPhase) {
     scores: state.phase === "setup" ? [] : state.scores.slice(0, n),
     bids: state.phase === "playing" && subPhase === "results" ? state.bids : [],
   };
-  // Stay under ntfy's 4 KB message cap: very long games fall back to totals only.
+  // Stay under the relay's 4 KB message cap: very long games fall back to totals only.
   if (new TextEncoder().encode(JSON.stringify(packed)).length > 3600) { // leaves room for ts and the signature
     packed.scores = packed.scores.map(arr => [arr.reduce((a, b) => a + b, 0)]);
     packed.totalsOnly = true;
